@@ -21,7 +21,10 @@ from PIL import Image
 from archive_common import COVERS, PRIVATE, ListLock, load_games, load_json, save_games
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) backport-archive"}
-REGIONS = {"EP": "EUR", "UP": "USA", "JP": "JPN", "HP": "ASIA", "KP": "KOR"}
+# First two letters of the store content ID. "B" codes are the newer publisher IDs of the same
+# region; IP is Sony's worldwide publisher ID (one release for every region).
+REGIONS = {"EP": "Europe", "EB": "Europe", "UP": "USA", "UB": "USA", "JP": "Japan", "JB": "Japan",
+           "HP": "Asia", "HB": "Asia", "KP": "Korea", "KB": "Korea", "IP": "All regions"}
 
 
 def get(url: str) -> bytes:
@@ -89,9 +92,12 @@ def fetch_one(game) -> str:
     m = re.search(r"([A-Z]{2})\d{4}-" + gid + r"_00-", page)
     if m and not game.get("region"):
         game["region"] = REGIONS.get(m.group(1), m.group(1))
-    m = re.search(r'href="/[A-Z]{2}\d{4}"[^>]*>\s*([^<]{2,80}?)\s*</a>', page)
-    if m and not game.get("publisher"):
-        game["publisher"] = html.unescape(m.group(1)).strip()
+    # The first link to the publisher's page is a small "View" link next to the heading:
+    # take the first one that is a real name.
+    names = [html.unescape(x).strip() for x in re.findall(r'href="/[A-Z]{2}\d{4}"[^>]*>\s*([^<]{2,80}?)\s*</a>', page)]
+    names = [x for x in names if x.lower() != "view"]
+    if names and (not game.get("publisher") or game.get("publisher") == "View"):
+        game["publisher"] = names[0]
     return ", ".join(got) or "no images on the page"
 
 
@@ -104,7 +110,7 @@ def merge_save(data):
         for g in fresh["games"]:
             src = found.get(g["id"], {})
             for k in ("region", "publisher"):
-                if src.get(k) and not g.get(k):
+                if src.get(k) and (not g.get(k) or g.get(k) == "View"):
                     g[k] = src[k]
         save_games(fresh)
 

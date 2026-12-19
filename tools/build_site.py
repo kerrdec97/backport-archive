@@ -35,7 +35,7 @@ def b64(b: bytes) -> str:
     return base64.b64encode(b).decode()
 
 
-REGION_ORDER = ["EUR", "UK", "USA", "ASIA", "JPN"]
+REGION_ORDER = ["Europe", "UK", "USA", "Asia", "Japan", "Korea", "All regions"]
 
 
 def fold_title(s: str) -> str:
