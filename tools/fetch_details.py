@@ -44,6 +44,7 @@ def content_ids(gid: str):
     return sorted(set(ids), key=lambda i: -ids.count(i))
 
 
+NOT_ENGLISH = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]")  # Japanese, Chinese, Korean
 GAME_KINDS = {"FULL_GAME", "PREMIUM_EDITION", "GAME_BUNDLE", "BUNDLE", None}
 
 
@@ -187,13 +188,22 @@ def main():
             # The first ID can be delisted or an add-on: try the others until a game page answers.
             for cid in ids[:8]:
                 s = {}
-                for loc in ("", "en-gb", "en-us"):
+                # English first: the UK/US store also lists most Japanese and Asian releases in
+                # English. The game's own store is the fallback.
+                own = LOCALES.get(cid[:2], "en-us")
+                order = list(dict.fromkeys(["en-gb", "en-us", own] if own.startswith("en") else ["en-gb", "en-us", "en-hk", own]))
+                fallback = {}
+                for loc in order:
                     try:
                         s = store_details(cid, loc)
                     except urllib.error.HTTPError:
                         s = {}
                     if s.get("rating") or s.get("description"):
-                        break
+                        if not NOT_ENGLISH.search((s.get("description") or "") + " ".join(s.get("genres") or [])):
+                            break
+                        fallback = fallback or s
+                    s = {}
+                s = s or fallback
                 if (s.get("rating") or s.get("description")) and s.get("kind") in GAME_KINDS:
                     d["content_id"] = cid
                     d.update(s)

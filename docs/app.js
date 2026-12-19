@@ -135,6 +135,7 @@
   // ---------- render ----------
   function statusDot(items) {
     const n = items.filter(linked).length;
+    if (n === items.length) return "";  // the normal case: nothing to flag
     const cls = n === 0 ? "none" : n === items.length ? "ok" : "part";
     const title = n === 0 ? "No download link yet" : n === items.length ? "Download links ready" : `${n} of ${items.length} files have download links`;
     return `<span class="dot ${cls}" title="${title}"></span>`;
@@ -167,16 +168,28 @@
     const files = all.flatMap((g) => itemsOf(g));
     const up = files.filter(linked).length;
     const total = size(files.reduce((a, b) => a + b.size, 0));
+    const stat = (n, label, cls = "") => `<span class="stat ${cls}"><b>${n}</b>${label}</span>`;
+    const links = up === files.length ? stat("All", "downloads ready", "good") : stat(`${up}/${files.length}`, "with download links");
     $("#stats").innerHTML = state.tab === "dlc"
-      ? `<b>${files.length}</b> DLC packs · <b>${total}</b> · <b>${up}</b> with download links`
+      ? stat(files.length, "DLC packs") + stat(total, "in total") + links
       : state.tab === "tests"
-        ? `<b>${files.length}</b> test builds · <b>${files.filter((t) => statusClass(t.status) === "need").length}</b> need testers`
-        : `<b>${count("backports")}</b> games · <b>${files.length}</b> builds · <b>${total}</b> · <b>${up}</b> of ${files.length} with download links`;
+        ? stat(files.length, "test builds") + stat(files.filter((t) => statusClass(t.status) === "need").length, "need testers")
+        : stat(count("backports"), "games") + stat(files.length, "builds") + stat(total, "archived") + links;
+
+    // The "download links" filter only helps while some files still have no link.
+    const allLinked = up === files.length;
+    if (allLinked && state.links) { state.links = ""; $("#links-filter").value = ""; }
+    $("#links-filter").hidden = allLinked;
+    // A tab with nothing in it yet: no counters, filters or headings, just a friendly note.
+    const tabEmpty = files.length === 0;
+    $(".toolbar").hidden = tabEmpty; $("#stats").hidden = tabEmpty; $(".grid-head").hidden = tabEmpty;
 
     const list = visible();
     $("#grid").innerHTML = list.map(cardHTML).join("");
     $("#empty").hidden = list.length > 0;
-    $("#empty").textContent = state.tab === "tests" && !state.q ? "No test builds right now. Check back soon." : "No games match.";
+    $("#empty").innerHTML = tabEmpty && state.tab === "tests"
+      ? `<b>No test builds right now.</b><br>New fixes that need testing, like PS5 Pro builds, show up here. Follow on <a href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer">Telegram</a> to hear when one goes up.`
+      : tabEmpty ? "<b>Nothing here yet.</b>" : state.q ? `No games match “${esc(state.q)}”.` : "No games match these filters.";
     $("#count").textContent = `${list.length} ${list.length === 1 ? "game" : "games"}`;
 
     const showRecent = !state.q && !state.fw && !state.links && state.tab !== "tests";
@@ -297,7 +310,8 @@
   }
 
   // ---------- message forms ----------
-  const CONSOLES = ["PS5 (disc)", "PS5 Digital", "PS5 Slim", "PS5 Pro"];
+  const CONSOLES = { pick: ["PS5", "PS5 Pro"] };
+  const HINTS = { fw: "e.g. 4.03", id: "e.g. PPSA01234", version: "e.g. 01.002.000", game: "" };
   const FORMS = {
     request: {
       title: "Request a backport",
@@ -317,7 +331,7 @@
       title: "Send a test result",
       sub: "Thanks for testing! Tell me how it went.",
       fields: [["game", "Game", "text", true, "full"], ["build", "Test build", "text", true, "full"],
-        ["result", "Result", ["Works", "Partly works", "Does not work"], true], ["console", "Your console", CONSOLES],
+        ["result", "Result", { pick: ["Works", "Partly works", "Does not work"] }, true, "full"], ["console", "Your console", CONSOLES],
         ["fw", "Your firmware", "text", true], ["notes", "Details (what you tried, where it failed)", "area", false, "full"]],
       head: "TEST RESULT",
     },
@@ -332,17 +346,27 @@
       const r = req ? "required" : "";
       let input;
       if (kind === "area") input = `<textarea name="${name}" ${r}></textarea>`;
+      else if (kind && kind.pick) {
+        // A row of buttons: one tap, nothing to open.
+        input = `<span class="pick" role="radiogroup">${kind.pick.map((o, i) =>
+          `<input type="radio" name="${name}" id="f-${name}-${i}" value="${esc(o)}" ${r && !i ? "required" : ""}><label for="f-${name}-${i}">${esc(o)}</label>`).join("")}</span>`;
+        return `<div class="field ${cls || ""}"><span class="f-label">${esc(label)}${req ? " *" : ""}</span>${input}</div>`;
+      }
       else if (Array.isArray(kind)) input = `<select name="${name}" ${r}><option value="">Choose…</option>${kind.map((o) => `<option>${esc(o)}</option>`).join("")}</select>`;
       else if (kind === "builds") {
         const files = g ? [...g.builds, ...g.dlc, ...g.tests].map((x) => x.file) : [];
         input = files.length ? `<select name="${name}"><option value="">Not sure</option>${files.map((o) => `<option>${esc(o)}</option>`).join("")}</select>` : `<input name="${name}" type="text">`;
-      } else input = `<input name="${name}" type="text" ${r}>`;
+      } else input = `<input name="${name}" type="text" ${r} placeholder="${esc(HINTS[name] || "")}">`;
       return `<label class="${cls || ""}">${esc(label)}${req ? " *" : ""}${input}</label>`;
     }).join("");
-    for (const [k, v] of Object.entries(preset)) { const el = $(`#f-fields [name="${k}"]`); if (el) el.value = v; }
+    for (const [k, v] of Object.entries(preset)) {
+      const radio = v && $$(`#f-fields input[type=radio][name="${k}"]`).find((el) => el.value === v);
+      if (radio) { radio.checked = true; continue; }
+      const el = $(`#f-fields [name="${k}"]`); if (el && el.type !== "radio") el.value = v;
+    }
     $("#form-modal").hidden = false;
     document.body.style.overflow = "hidden";
-    const first = $$("#f-fields input, #f-fields select, #f-fields textarea").find((el) => !el.value);
+    const first = $$("#f-fields input:not([type=radio]), #f-fields select, #f-fields textarea").find((el) => !el.value);
     (first || $("#f-fields input"))?.focus();
   }
   function closeForm() { $("#form-modal").hidden = true; if ($("#modal").hidden) document.body.style.overflow = ""; }
@@ -350,7 +374,8 @@
     const f = FORMS[formType];
     const lines = [`[${f.head}]`];
     for (const [name, label] of f.fields) {
-      const v = ($(`#f-fields [name="${name}"]`)?.value || "").trim();
+      const el = $(`#f-fields [name="${name}"]:checked`) || $(`#f-fields [name="${name}"]:not([type=radio])`);
+      const v = (el?.value || "").trim();
       if (v) lines.push(`${label.replace(/ \(.*\)$/, "")}: ${v}`);
     }
     return lines.join("\n");
