@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 *.tmp
 .claude/
+uploader/build/
+uploader/dist/

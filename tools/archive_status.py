@@ -1,0 +1,138 @@
+"""The archive's state as one JSON object, for the uploader app.
+
+  python tools/archive_status.py
+
+Prints {"config": ..., "site": ..., "games": [...]} to stdout. Each file gets a
+state: "missing" (no longer on disk, never uploaded), "new" (not on VikingFile
+yet), "uploaded" (on VikingFile, not in its LinkVault vault yet), "ready" (in
+the vault, not on the published site yet) or "published".
+Also keeps small JPG covers in private/thumbs/ (the app cannot read WebP).
+Secrets are never printed: only whether each one is set.
+"""
+import base64
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+from archive_common import (COVERS, PRIVATE, ROOT, all_items, load_config, load_games,
+                            load_json)
+
+THUMBS = PRIVATE / "thumbs"
+
+
+def git(*args):
+    r = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True)
+    return r.returncode, r.stdout
+
+
+def site_url():
+    code, out = git("remote", "get-url", "origin")
+    url = out.decode().strip()
+    if code or "github.com" not in url:
+        return ""
+    owner_repo = url.split("github.com", 1)[1].strip("/:").removesuffix(".git")
+    owner, _, repo = owner_repo.partition("/")
+    return f"https://{owner.lower()}.github.io/{repo}/"
+
+
+def published_files(password):
+    """File names that have a download link in the list GitHub is serving (origin/main)."""
+    code, raw = git("show", "origin/main:docs/data.enc.json")
+    if code or not password:
+        return None, ""
+    try:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+        blob = json.loads(raw)
+        b = base64.b64decode
+        key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=b(blob["salt"]),
+                         iterations=blob["iter"]).derive(password.encode())
+        data = json.loads(AESGCM(key).decrypt(b(blob["iv"]), b(blob["data"]), None))
+    except Exception:
+        return None, ""
+    files = {x["file"] for g in data["games"] for k in ("builds", "dlc", "tests")
+             for x in g.get(k, []) if x.get("vault")}
+    return files, data.get("built", "")
+
+
+def make_thumbs(ids):
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    THUMBS.mkdir(exist_ok=True)
+    for gid in ids:
+        src, dst = COVERS / f"{gid}.webp", THUMBS / f"{gid}.jpg"
+        if src.exists() and (not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime):
+            try:
+                im = Image.open(src).convert("RGB")
+                im.thumbnail((256, 256))
+                im.save(dst, "JPEG", quality=86)
+            except Exception:
+                pass
+
+
+def main():
+    cfg = load_config()
+    data = load_games()
+    vaults = load_json(PRIVATE / "vaults.json", {})
+    titles = load_json(PRIVATE / "titles.json", {})
+    groups = load_json(PRIVATE / "groups.json", {})
+    pub, built = published_files(cfg.get("site_password", ""))
+    _, dirty = git("status", "--porcelain", "--", "docs")
+    _, ahead = git("rev-list", "--count", "origin/main..HEAD")
+    make_thumbs([g["id"] for g in data["games"]])
+
+    games = []
+    for g in data["games"]:
+        links = [x["viking"] for x in all_items(g) if x.get("viking")]
+        v = vaults.get(g["id"])
+        vault_ok = bool(v) and v.get("sig") == hashlib.sha1("\n".join(links).encode()).hexdigest()
+        items = []
+        for kind, rows in (("build", g["builds"]), ("dlc", g.get("dlc", [])), ("test", g.get("tests", []))):
+            for x in rows:
+                local = x.get("local_path", "")
+                on_disk = bool(local) and Path(local).exists()
+                if not x.get("viking"):
+                    state = "new" if on_disk else "missing"
+                elif not vault_ok:
+                    state = "uploaded"
+                elif pub is not None and x["file"] not in pub:
+                    state = "ready"
+                else:
+                    state = "published"
+                items.append({
+                    "file": x["file"], "kind": kind, "tier": x.get("tier", ""),
+                    "label": x.get("label", ""), "version": x.get("version", ""),
+                    "size": x.get("size", 0), "added": x.get("added", ""),
+                    "local_path": local, "on_disk": on_disk, "state": state,
+                    "viking": x.get("viking", ""), "vault": v["url"] if (v and x.get("viking")) else "",
+                })
+        thumb = THUMBS / f"{g['id']}.jpg"
+        games.append({
+            "id": g["id"], "title": titles.get(g["id"], {}).get("title") or g["title"],
+            "region": g.get("region", ""), "group": groups.get(g["id"], ""),
+            "thumb": str(thumb) if thumb.exists() else "", "items": items,
+        })
+    out = {
+        "config": {
+            "password_set": len(cfg.get("site_password", "")) >= 8,
+            "viking_set": bool(cfg.get("viking_user_hash", "").strip()),
+            "linkvault_set": bool(cfg.get("linkvault_api_key", "").strip()),
+            "backport_dirs": cfg.get("backport_dirs", []),
+            "dlc_dirs": cfg.get("dlc_dirs", []),
+            "test_dirs": cfg.get("test_dirs", []),
+        },
+        "site": {
+            "url": site_url(), "built": built, "readable": pub is not None,
+            "unsaved_changes": bool(dirty.strip()), "unpushed_commits": int(ahead.strip() or 0),
+        },
+        "games": games,
+    }
+    print(json.dumps(out, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

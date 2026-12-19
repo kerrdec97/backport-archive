@@ -124,10 +124,22 @@ def main():
     salt, iv = base64.b64decode(cfg["site_salt"]), os.urandom(12)
     key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt,
                      iterations=ITERATIONS).derive(pw.encode())
-    ct = AESGCM(key).encrypt(iv, payload, None)
-    save_json(DOCS / "data.enc.json", {"v": 1, "kdf": "PBKDF2-SHA256", "iter": ITERATIONS,
-                                       "salt": b64(salt), "iv": b64(iv), "data": b64(ct)})
     items = [x for g in games for x in g["builds"] + g["dlc"] + g["tests"]]
+    # Same list as the one already there (same password too)? Keep that file, so a run with
+    # nothing new makes no change to publish.
+    out = DOCS / "data.enc.json"
+    old = load_json(out, {})
+    try:
+        if old.get("salt") == b64(salt) and old.get("iter") == ITERATIONS:
+            prev = json.loads(AESGCM(key).decrypt(base64.b64decode(old["iv"]), base64.b64decode(old["data"]), None))
+            if prev.get("games") == json.loads(payload)["games"]:
+                print(f"The site list is unchanged ({len(games)} games, {len(items)} files); nothing to rebuild.")
+                return
+    except Exception:
+        pass  # different password or an old format: write a new file
+    ct = AESGCM(key).encrypt(iv, payload, None)
+    save_json(out, {"v": 1, "kdf": "PBKDF2-SHA256", "iter": ITERATIONS,
+                    "salt": b64(salt), "iv": b64(iv), "data": b64(ct)})
     linked = sum(1 for x in items if x["vault"])
     print(f"Wrote docs/data.enc.json: {len(games)} games, {len(items)} files "
           f"({sum(len(g['dlc']) for g in games)} DLC packs), {linked} with download links.")

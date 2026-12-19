@@ -3,6 +3,7 @@
   python tools/upload_viking.py            upload everything still missing a link
   python tools/upload_viking.py --dry-run  only list what would be uploaded
   python tools/upload_viking.py --limit 5  stop after 5 uploads
+  python tools/upload_viking.py --only list.txt   only the files named in list.txt (one per line)
 
 Needs "viking_user_hash" in private/config.json (VikingFile > your account),
 so the files land in your account, in the folder named by "viking_folder".
@@ -99,13 +100,17 @@ def write_paste_list(data):
 def main():
     dry = "--dry-run" in sys.argv
     limit = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else None
+    only = None
+    if "--only" in sys.argv:
+        only = set(Path(sys.argv[sys.argv.index("--only") + 1]).read_text(encoding="utf-8").splitlines()) - {""}
     cfg = load_config()
     user = cfg.get("viking_user_hash", "").strip()
     if not user and not dry:
         fail('put your VikingFile user hash in "viking_user_hash" in private/config.json '
              '(an empty hash would upload anonymously, outside your account)')
     data = load_games()
-    todo = [(g, b) for g in data["games"] for b in all_items(g) if not b.get("viking")]
+    todo = [(g, b) for g in data["games"] for b in all_items(g)
+            if not b.get("viking") and (only is None or b["file"] in only)]
     if user:
         # Reuse files already in the account (same name and size) instead of uploading twice.
         have = existing_files(user)
