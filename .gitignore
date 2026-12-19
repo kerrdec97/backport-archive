@@ -1,0 +1,6 @@
+# Private: password, VikingFile hash, the plain game list and DLC staging ZIPs.
+private/
+__pycache__/
+*.pyc
+*.tmp
+.claude/

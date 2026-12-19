@@ -1,0 +1,119 @@
+"""Upload backport ZIPs that have no VikingFile link yet.
+
+  python tools/upload_viking.py            upload everything still missing a link
+  python tools/upload_viking.py --dry-run  only list what would be uploaded
+  python tools/upload_viking.py --limit 5  stop after 5 uploads
+
+Needs "viking_user_hash" in private/config.json (VikingFile > your account),
+so the files land in your account, in the folder named by "viking_folder".
+Each link is saved to games.json as soon as its upload finishes, so the
+script can be stopped and run again at any time.
+Afterwards private/linkvault_paste.txt lists every VikingFile link, ready to
+paste into LinkVault.
+"""
+import json
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from archive_common import PRIVATE, all_items, fail, human_size, load_config, load_games, save_games
+
+API = "https://vikingfile.com/api"
+UA = "backport-archive/1.0"
+
+
+def post_form(url: str, fields) -> dict:
+    body = urllib.parse.urlencode(fields).encode()
+    req = urllib.request.Request(url, data=body, headers={
+        "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read())
+
+
+def put_part(url: str, chunk: bytes) -> str:
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, data=chunk, method="PUT",
+                                         headers={"User-Agent": UA, "Content-Length": str(len(chunk))})
+            with urllib.request.urlopen(req, timeout=1800) as r:
+                etag = r.headers.get("ETag", "")
+            if not etag:
+                raise RuntimeError("upload server returned no ETag")
+            return etag
+        except Exception as e:
+            if attempt == 3:
+                raise
+            print(f"    part failed ({e}), retrying...")
+            time.sleep(5 * (attempt + 1))
+
+
+def upload(path: Path, user: str, folder: str) -> str:
+    size = path.stat().st_size
+    info = post_form(f"{API}/get-upload-url", {"size": size})
+    part_size = int(info["partSize"])
+    parts = []
+    with open(path, "rb") as f:
+        for n, url in enumerate(info["urls"], 1):
+            chunk = f.read(part_size)
+            print(f"    part {n}/{len(info['urls'])} ({human_size(len(chunk))})")
+            parts.append((n, put_part(url, chunk)))
+    fields = [("key", info["key"]), ("uploadId", info["uploadId"]),
+              ("name", path.name), ("user", user)]
+    if folder:
+        fields.append(("path", folder))
+    for i, (n, etag) in enumerate(parts):
+        fields += [(f"parts[{i}][PartNumber]", n), (f"parts[{i}][ETag]", etag)]
+    done = post_form(f"{API}/complete-upload", fields)
+    if not done.get("url"):
+        raise RuntimeError(f"complete-upload gave no link: {done}")
+    return done["url"]
+
+
+def write_paste_list(data):
+    lines = []
+    for g in data["games"]:
+        for b in all_items(g):
+            if b.get("viking"):
+                lines.append(b["viking"])
+    (PRIVATE / "linkvault_paste.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return len(lines)
+
+
+def main():
+    dry = "--dry-run" in sys.argv
+    limit = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else None
+    cfg = load_config()
+    user = cfg.get("viking_user_hash", "").strip()
+    if not user and not dry:
+        fail('put your VikingFile user hash in "viking_user_hash" in private/config.json '
+             '(an empty hash would upload anonymously, outside your account)')
+    data = load_games()
+    todo = [(g, b) for g in data["games"] for b in all_items(g) if not b.get("viking")]
+    if limit:
+        todo = todo[:limit]
+    print(f"{len(todo)} files to upload, {human_size(sum(b['size'] for _, b in todo))}")
+    done = 0
+    for i, (g, b) in enumerate(todo, 1):
+        path = Path(b.get("local_path", ""))
+        print(f"[{i}/{len(todo)}] {b['file']}")
+        if dry:
+            continue
+        if not path.is_file():
+            print("    local file is gone, skipped")
+            continue
+        try:
+            b["viking"] = upload(path, user, cfg.get("viking_folder", ""))
+            b["uploaded"] = time.strftime("%Y-%m-%d %H:%M")
+            save_games(data)
+            done += 1
+            print(f"    {b['viking']}")
+        except Exception as e:
+            print(f"    FAILED: {e}")
+    n = write_paste_list(data)
+    print(f"\n{done} uploaded. private/linkvault_paste.txt now lists {n} VikingFile links.")
+
+
+if __name__ == "__main__":
+    main()

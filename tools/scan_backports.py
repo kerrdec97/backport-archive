@@ -1,0 +1,186 @@
+"""Add backports and DLC packs to the archive list (private/games.json).
+
+  python tools/scan_backports.py              scan the folders in config.json
+  python tools/scan_backports.py a.zip b.zip  add just these backport ZIPs
+
+Backports: the ZIPs at the top of each "backport_dirs" folder, named like
+  FW 4xx PPSA28502 Pure Pool Pro (01.011.000) backport files.zip
+DLC: each sub-folder of a "dlc_dirs" folder, named like
+  The Chant (PPSA03618 01.005.000)
+is packed into one ZIP in private/dlc_zips (the file that gets uploaded).
+A ZIP placed directly in a dlc_dirs folder is used as it is, if its name
+holds the title ID (for example "PPSA34299_WWE2K26 DLC_UNLOCK_ALL.zip").
+
+Existing links and notes are kept. Files that have gone from the drive stay
+in the list: that is the point of the archive.
+"""
+import hashlib
+import os
+import re
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+from archive_common import (DLC_DIR_RE, DLC_ZIPS, fail, game_index, human_size, load_config,
+                            load_games, new_game, parse_name, save_games)
+
+TIER_ORDER = {"FW 4.xx": 0, "FW 4.xx standalone": 1, "FW 5.xx+": 2, "PS5 Pro 9.xx+": 3}
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(4 * 1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def get_game(data, idx, gid, title):
+    game = idx.get(gid)
+    if game is None:
+        game = new_game(gid, title)
+        data["games"].append(game)
+        idx[gid] = game
+    game.setdefault("dlc", [])
+    return game
+
+
+def upsert(items, path: Path, extra: dict, stamp=None) -> str:
+    """Add or refresh the entry for one file. stamp = what marks it unchanged."""
+    st = path.stat()
+    stamp = stamp or f"{st.st_size}:{int(st.st_mtime)}"
+    item = next((b for b in items if b["file"] == path.name), None)
+    if item and item.get("stamp") == stamp:
+        item["local_path"] = str(path)
+        item.update(extra)
+        return "same"
+    status = "new" if item is None else "changed"
+    if item is None:
+        item = {"file": path.name, "viking": "", "vault": ""}
+        items.append(item)
+    elif item.get("viking"):
+        # The file changed after it was uploaded: the old link holds the old file.
+        item["viking_old"] = item["viking"]
+        item["viking"] = ""
+    item.update(extra)
+    item.update({"size": st.st_size, "stamp": stamp, "sha256": sha256_of(path),
+                 "added": time.strftime("%Y-%m-%d", time.localtime(st.st_mtime)),
+                 "local_path": str(path)})
+    return status
+
+
+def add_backport(data, idx, path: Path) -> str:
+    info = parse_name(path.name)
+    if not info:
+        return "skip"
+    game = get_game(data, idx, info["id"], info["title"])
+    r = upsert(game["builds"], path, {"tier": info["tier"], "version": info["version"]})
+    game["builds"].sort(key=lambda b: (TIER_ORDER.get(b["tier"], 9), b["version"]))
+    return r
+
+
+def describe_folder(files, root: Path) -> str:
+    pkgs = sum(1 for f in files if f.suffix.lower() == ".pkg")
+    zips = sum(1 for f in files if f.suffix.lower() == ".zip")
+    parts = []
+    if zips:
+        parts.append(f"{zips} backport ZIP{'s' if zips > 1 else ''}")
+    if pkgs:
+        parts.append(f"{pkgs} DLC package{'s' if pkgs > 1 else ''}")
+    others = [f for f in files if f.suffix.lower() not in (".pkg", ".zip", ".txt")]
+    if others:
+        parts.append(f"{len(others)} other file{'s' if len(others) > 1 else ''}")
+    return ", ".join(parts)
+
+
+def add_dlc_folder(data, idx, folder: Path) -> str:
+    m = DLC_DIR_RE.match(folder.name)
+    if not m:
+        return "skip"
+    gid, title, ver = m.group("id").upper(), m.group("title").strip(), m.group("ver")
+    files = sorted(p for p in folder.rglob("*") if p.is_file())
+    if not files:
+        return "skip"
+    stamp = hashlib.sha1("|".join(
+        f"{p.relative_to(folder).as_posix()}:{p.stat().st_size}:{int(p.stat().st_mtime)}" for p in files
+    ).encode()).hexdigest()
+    game = get_game(data, idx, gid, title)
+    DLC_ZIPS.mkdir(parents=True, exist_ok=True)
+    out = DLC_ZIPS / f"{title} ({gid} {ver}) DLC pack.zip"
+    old = next((d for d in game["dlc"] if d["file"] == out.name), None)
+    if not out.exists() or not old or old.get("stamp") != stamp:
+        tmp = out.with_suffix(".tmp")
+        # Stored, not compressed: the contents are already ZIPs and PKGs.
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+            for p in files:
+                z.write(p, f"{folder.name}/{p.relative_to(folder).as_posix()}")
+        tmp.replace(out)
+    # Date the pack by its newest file, not by when it was packed.
+    newest = max(p.stat().st_mtime for p in files)
+    os.utime(out, (newest, newest))
+    r = upsert(game["dlc"], out, {"version": ver, "contents": describe_folder(files, folder),
+                                  "source": str(folder)}, stamp=stamp)
+    item = next(d for d in game["dlc"] if d["file"] == out.name)
+    item["added"] = time.strftime("%Y-%m-%d", time.localtime(newest))
+    return r
+
+
+def add_dlc_zip(data, idx, path: Path) -> str:
+    m = re.search(r"PPSA\d{5}", path.name, re.IGNORECASE)
+    if not m:
+        return "skip"
+    gid = m.group(0).upper()
+    title = re.sub(r"[_\s]+", " ", path.stem.replace(m.group(0), "")).strip(" -_") or gid
+    game = get_game(data, idx, gid, title)
+    ver = re.search(r"\d{2}\.\d{3}\.\d{3}", path.name)
+    return upsert(game["dlc"], path, {"version": ver.group(0) if ver else "", "contents": "DLC files"})
+
+
+def main():
+    cfg = load_config()
+    data = load_games()
+    idx = game_index(data)
+    jobs = []
+    if len(sys.argv) > 1:
+        jobs = [(add_backport, Path(p)) for p in sys.argv[1:]]
+    else:
+        for d in map(Path, cfg["backport_dirs"]):
+            if not d.is_dir():
+                print(f"Folder not found, skipped: {d}")
+                continue
+            jobs += [(add_backport, p) for p in sorted(d.iterdir())
+                     if p.is_file() and p.suffix.lower() == ".zip"]
+        for d in map(Path, cfg.get("dlc_dirs", [])):
+            if not d.is_dir():
+                print(f"DLC folder not found, skipped: {d}")
+                continue
+            for p in sorted(d.iterdir()):
+                if p.is_dir():
+                    jobs.append((add_dlc_folder, p))
+                elif p.suffix.lower() == ".zip":
+                    jobs.append((add_dlc_zip, p))
+    if not jobs:
+        fail("nothing to scan")
+    counts = {"new": 0, "changed": 0, "same": 0, "skip": 0}
+    for fn, p in jobs:
+        if not p.exists():
+            print(f"Not found: {p}")
+            continue
+        r = fn(data, idx, p)
+        counts[r] += 1
+        if r == "skip":
+            print(f"Name not recognised, skipped: {p.name}")
+        elif r != "same":
+            print(f"{r:8} {p.name}")
+    save_games(data)
+    builds = [b for g in data["games"] for b in g["builds"]]
+    dlc = [d for g in data["games"] for d in g["dlc"]]
+    total = sum(x["size"] for x in builds + dlc)
+    print(f"\n{counts['new']} new, {counts['changed']} changed, {counts['same']} unchanged, "
+          f"{counts['skip']} skipped. Archive: {len(data['games'])} games, {len(builds)} backports, "
+          f"{len(dlc)} DLC packs, {human_size(total)}.")
+
+
+if __name__ == "__main__":
+    main()

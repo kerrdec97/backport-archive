@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Backport Archive</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d0b16'/%3E%3Cpath d='M18 44V20h14a10 10 0 0 1 0 20h-6' fill='none' stroke='%2378f5d0' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="lock" class="lock">
+  <div class="lock-glow"></div>
+  <form id="lock-form" class="lock-card" autocomplete="off">
+    <div class="brand brand-lg"><span class="brand-mark">B</span><span>Backport <b>Archive</b></span></div>
+    <p class="lock-sub">Private archive. Enter the password to unlock.</p>
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
+    <label class="remember"><input id="remember" type="checkbox"> Remember on this device</label>
+    <button type="submit" class="btn btn-primary" id="unlock-btn">Unlock</button>
+    <p id="lock-err" class="lock-err" role="alert"></p>
+  </form>
+</div>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <div class="brand"><span class="brand-mark">B</span><span>Backport <b>Archive</b></span></div>
+    <div class="search-wrap">
+      <input id="q" type="search" placeholder="Search title or ID…" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <div class="top-actions">
+      <button class="btn btn-ghost" id="random-btn" title="Open a random game">Random</button>
+      <button class="btn btn-ghost" id="lock-btn" title="Lock and forget this device">Lock</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Section">
+    <button class="tab on" role="tab" data-tab="backports">Backports <span id="n-backports"></span></button>
+    <button class="tab" role="tab" data-tab="dlc">DLC <span id="n-dlc"></span></button>
+  </nav>
+
+  <section class="toolbar">
+    <div class="chips" id="fw-chips" role="group" aria-label="Firmware">
+      <button class="chip on" data-fw="">All FW</button>
+      <button class="chip" data-fw="FW 4.xx">FW 4.xx</button>
+      <button class="chip" data-fw="FW 5.xx+">FW 5.xx+</button>
+      <button class="chip" data-fw="PS5 Pro 9.xx+">PS5 Pro</button>
+    </div>
+    <div class="toolbar-right">
+      <select id="links-filter" aria-label="Link status">
+        <option value="">All links</option>
+        <option value="ok">Uploaded</option>
+        <option value="missing">Not uploaded</option>
+      </select>
+      <select id="sort" aria-label="Sort">
+        <option value="az">Name A–Z</option>
+        <option value="za">Name Z–A</option>
+        <option value="new">Newest first</option>
+        <option value="size">Largest first</option>
+        <option value="id">Title ID</option>
+      </select>
+    </div>
+  </section>
+
+  <p class="stats" id="stats"></p>
+
+  <section id="recent-wrap">
+    <h2 class="section-title">Recently added</h2>
+    <div class="rail" id="recent"></div>
+  </section>
+
+  <div class="grid-head"><h2 class="section-title" id="grid-title">Library</h2><span id="count" class="count"></span></div>
+  <div class="grid" id="grid"></div>
+  <p class="empty" id="empty" hidden>No games match.</p>
+
+  <footer class="foot" id="foot"></footer>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close></div>
+  <article class="modal-card" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <button class="modal-x" data-close aria-label="Close">×</button>
+    <div class="modal-hero" id="m-hero"></div>
+    <div class="modal-body">
+      <div class="modal-head">
+        <div class="m-cover" id="m-cover"></div>
+        <div>
+          <h3 id="m-title"></h3>
+          <div class="tags" id="m-tags"></div>
+          <p class="m-notes" id="m-notes"></p>
+        </div>
+      </div>
+      <div id="m-builds-wrap">
+        <h4 class="m-sub">Backport builds</h4>
+        <div id="m-builds" class="builds"></div>
+      </div>
+      <div id="m-dlc-wrap">
+        <h4 class="m-sub">DLC packs</h4>
+        <div id="m-dlc" class="builds"></div>
+      </div>
+    </div>
+  </article>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
