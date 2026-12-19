@@ -71,6 +71,20 @@ def upload(path: Path, user: str, folder: str) -> str:
     return done["url"]
 
 
+def existing_files(user: str):
+    """Everything already in the VikingFile account, keyed by (name, size)."""
+    found, page, pages = {}, 1, 1
+    while page <= pages:
+        r = post_form(f"{API}/list-files", {"user": user, "page": page})
+        if "files" not in r:
+            raise RuntimeError(f"list-files failed: {r}")
+        pages = int(r.get("maxPages") or 1)
+        for f in r["files"]:
+            found.setdefault((f["name"], int(f["size"])), f"https://vikingfile.com/f/{f['hash']}")
+        page += 1
+    return found
+
+
 def write_paste_list(data):
     lines = []
     for g in data["games"]:
@@ -91,6 +105,19 @@ def main():
              '(an empty hash would upload anonymously, outside your account)')
     data = load_games()
     todo = [(g, b) for g in data["games"] for b in all_items(g) if not b.get("viking")]
+    if user:
+        # Reuse files already in the account (same name and size) instead of uploading twice.
+        have = existing_files(user)
+        reused = 0
+        for g, b in todo:
+            link = have.get((b["file"], int(b["size"])))
+            if link:
+                b["viking"] = link
+                reused += 1
+        if reused:
+            save_games(data)
+            print(f"{reused} files were already on VikingFile; their links were reused.")
+        todo = [(g, b) for g, b in todo if not b.get("viking")]
     if limit:
         todo = todo[:limit]
     print(f"{len(todo)} files to upload, {human_size(sum(b['size'] for _, b in todo))}")

@@ -16,7 +16,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from archive_common import CONFIG_PATH, COVERS, DOCS, fail, load_config, load_games, save_json
+from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_config, load_games,
+                            load_json, save_json)
 
 ITERATIONS = 310_000
 PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "sha256", "viking", "vault")
@@ -33,6 +34,13 @@ def main():
     if len(pw) < 8:
         fail('set "site_password" (8+ characters) in private/config.json first')
     data = load_games()
+    vaults = load_json(PRIVATE / "vaults.json", {})
+    for g in data["games"]:
+        v = vaults.get(g["id"])
+        if v:
+            for x in g["builds"] + g.get("dlc", []):
+                if x.get("viking") and not x.get("vault"):
+                    x["vault"] = v["url"]
     games = []
     for g in data["games"]:
         games.append({
