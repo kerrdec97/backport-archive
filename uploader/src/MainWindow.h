@@ -49,7 +49,7 @@ private:
     QString firstDir(DropKind k) const;
 
     void refresh(bool scanFirst);
-    void loadStatus();
+    void loadStatus(bool quiet = false);  // quiet: keep the current status line
     void applyStatus();
     void fillPending();
     void fillLibrary();

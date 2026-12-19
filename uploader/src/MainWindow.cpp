@@ -529,11 +529,11 @@ void MainWindow::refresh(bool scanFirst)
     loadStatus();
 }
 
-void MainWindow::loadStatus()
+void MainWindow::loadStatus(bool quiet)
 {
     if (m_statusProc)
         return;
-    setBusy(true, "Reading the archive...");
+    setBusy(true, quiet ? QString() : QStringLiteral("Reading the archive..."));
     m_statusProc = new QProcess(this);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("PYTHONIOENCODING", "utf-8");
@@ -1007,7 +1007,7 @@ void MainWindow::onRunnerFinished(bool ok, bool stopped)
     }
     setBusy(false);
     m_bar->setRange(0, 1);
-    m_bar->setValue(ok ? 1 : 0);
+    m_bar->setValue(ok && wasPublishing ? 1 : 0);
     if (wasPublishing) {
         if (stopped) {
             m_stepLabel->setText("Stopped. Press Upload & publish again to carry on where it stopped.");
@@ -1023,7 +1023,7 @@ void MainWindow::onRunnerFinished(bool ok, bool stopped)
         m_stepLabel->setText(ok ? "Ready." : "Could not look for new files. Press Show details for the reason.");
         m_stepDetail->clear();
     }
-    loadStatus();
+    loadStatus(true);
 }
 
 void MainWindow::setBusy(bool busy, const QString& what)

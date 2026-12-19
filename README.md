@@ -28,7 +28,23 @@ without the password a visitor only sees the lock screen. The cover images in
 - `test_dirs`: folders of test builds for the **Testing** tab (default `BACKPORT\backports\TESTING`).
 - `linkvault_api_key`: your LinkVault API key (link-vault.org > API).
 
-## Adding new backports
+## The uploader app (Windows)
+
+`uploader\dist\Backport Archive Uploader 1.0.exe` does everything below with one button:
+
+1. Drop new backport ZIPs, DLC folders or test builds on the window (or onto the EXE), or use the
+   Add buttons. They are copied into your backports / WORKING DLC / TESTING folders.
+2. They show under **Waiting to go online**. Untick any you want to keep back.
+3. Press **Upload & publish**: find new files, covers, game details, upload to VikingFile,
+   LinkVault vaults, build the site, publish to GitHub (and wait until the site shows it).
+   **Stop** is safe: the next run carries on where it stopped.
+
+**Library** shows every game with its LinkVault links (open or copy). **Settings** holds the
+folders, Python, and the site password / VikingFile hash / LinkVault key (saved only in
+`private\config.json`). The app runs the Python tools below, so Python with `cryptography` and
+`Pillow` must be installed. Build it with `uploader\build.cmd` (VS 2022 + static Qt 6).
+
+## Adding new backports by hand
 
 ```
 python tools/scan_backports.py      # find new ZIPs and DLC folders
