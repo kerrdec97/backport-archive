@@ -53,6 +53,7 @@ def upsert(items, path: Path, extra: dict, stamp=None) -> str:
     item = next((b for b in items if b["file"] == path.name), None)
     if item and item.get("stamp") == stamp:
         item["local_path"] = str(path)
+        item.setdefault("added_at", time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)))
         item.update(extra)
         return "same"
     status = "new" if item is None else "changed"
@@ -66,6 +67,8 @@ def upsert(items, path: Path, extra: dict, stamp=None) -> str:
     item.update(extra)
     item.update({"size": st.st_size, "stamp": stamp, "sha256": sha256_of(path),
                  "added": time.strftime("%Y-%m-%d", time.localtime(st.st_mtime)),
+                 # date and time, so the site's "Recently uploaded" row keeps same-day uploads in order
+                 "added_at": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)),
                  "local_path": str(path)})
     return status
 

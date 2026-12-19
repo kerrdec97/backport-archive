@@ -121,6 +121,8 @@ kbd {
 select {
   padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); cursor: pointer;
 }
+.fw-legend { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.fw-legend b { color: var(--text, #fff); font-weight: 700; }
 .stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
 .stat {
   display: inline-flex; align-items: baseline; gap: 7px; padding: 7px 13px; border-radius: 12px;

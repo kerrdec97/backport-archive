@@ -20,7 +20,8 @@
     return (i < 2 ? n.toFixed(0) : n.toFixed(1)) + " " + u[i];
   }
   const fwClass = (t) => (/pro/i.test(t) ? "pro" : /5/.test(t) ? "fw5" : "fw4");
-  const fwShort = (t) => (/pro/i.test(t) ? "PRO" : /5/.test(t) ? "FW5+" : /standalone/i.test(t) ? "FW4 SA" : /4/.test(t) ? "FW4" : "ANY");
+  // Every build works on its firmware AND above, so every label carries "+".
+  const fwShort = (t) => (/pro/i.test(t) ? "PRO 9+" : /5/.test(t) ? "FW5+" : /standalone/i.test(t) ? "FW4+ SA" : /4/.test(t) ? "FW4+" : "ANY");
   const statusClass = (s) => (/work|confirm|pass|ok/i.test(s) && !/not|n't/i.test(s) ? "ok" : /fail|not|broken|n't/i.test(s) ? "bad" : /need|test|wait|pending/i.test(s) ? "need" : "info");
   function hue(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
   function placeholder(g) {
@@ -110,7 +111,9 @@
   // ---------- filtering ----------
   const itemsOf = (g, tab = state.tab) => (tab === "dlc" ? g.dlc : tab === "tests" ? g.tests : g.builds);
   const linked = (x) => !!x.vault;
-  const newest = (items) => items.reduce((a, b) => (b.added > a ? b.added : a), "");
+  const when = (x) => x.added_at || x.added || "";
+  const newest = (items) => items.reduce((a, b) => (when(b) > when(a) ? b : a), items[0]);
+  const kindOf = (x) => (x.tier ? fwShort(x.tier) : x.target || "DLC");
 
   function visible() {
     const q = fold(state.q).trim();
@@ -143,7 +146,10 @@
   function badges(g) {
     if (state.tab === "dlc") return `<span class="badge dlc">DLC</span>`;
     if (state.tab === "tests") return [...new Set(g.tests.map((t) => t.target))].map((t) => `<span class="badge ${/pro/i.test(t) ? "pro" : "test"}">${esc(/pro/i.test(t) ? "PRO TEST" : "TEST")}</span>`).join("");
-    return [...new Set(g.builds.map((b) => fwShort(b.tier)))].map((t) => `<span class="badge ${fwClass(t)}">${t}</span>`).join("");
+    const hasPro = g.builds.some((b) => /pro/i.test(b.tier)) || (g.tests || []).some((t) => /pro/i.test(t.target));
+    const tip = (t) => (/pro/i.test(t) ? "PS5 Pro, firmware 9.xx and above"
+      : `Firmware ${/5/.test(t) ? "5" : "4"}.xx and above, ${hasPro ? "base PS5 (Pro owners: use the PRO 9+ build, or the Pro test build)" : "PS5 and PS5 Pro"}`);
+    return [...new Set(g.builds.map((b) => fwShort(b.tier)))].map((t) => `<span class="badge ${fwClass(t)}" title="${esc(tip(t))}">${t}</span>`).join("");
   }
   function cardHTML(g) {
     const items = itemsOf(g);
@@ -182,7 +188,7 @@
     $("#links-filter").hidden = allLinked;
     // A tab with nothing in it yet: no counters, filters or headings, just a friendly note.
     const tabEmpty = files.length === 0;
-    $(".toolbar").hidden = tabEmpty; $("#stats").hidden = tabEmpty; $(".grid-head").hidden = tabEmpty;
+    $(".toolbar").hidden = tabEmpty; $("#stats").hidden = tabEmpty; $("#fw-legend").hidden = state.tab !== "backports"; $(".grid-head").hidden = tabEmpty;
 
     const list = visible();
     $("#grid").innerHTML = list.map(cardHTML).join("");
@@ -195,11 +201,11 @@
     const showRecent = !state.q && !state.fw && !state.links && state.tab !== "tests";
     $("#recent-wrap").hidden = !showRecent;
     if (showRecent) {
-      const recent = all.filter((g) => itemsOf(g).length).map((g) => ({ g, d: newest(itemsOf(g)) }))
-        .sort((a, b) => b.d.localeCompare(a.d)).slice(0, 12);
-      $("#recent").innerHTML = recent.map(({ g, d }) => `<div class="wide" tabindex="0" data-id="${esc(g.id)}">
+      const recent = all.filter((g) => itemsOf(g).length).map((g) => ({ g, x: newest(itemsOf(g)) }))
+        .sort((a, b) => when(b.x).localeCompare(when(a.x))).slice(0, 12);
+      $("#recent").innerHTML = recent.map(({ g, x }) => `<div class="wide" tabindex="0" data-id="${esc(g.id)}">
         ${g.bg ? `<img src="covers/${esc(g.id)}_bg.webp" alt="" loading="lazy">` : g.cover ? `<img src="covers/${esc(g.id)}.webp" alt="" loading="lazy">` : placeholder(g)}
-        <div class="wide-info"><span class="wide-title">${esc(g.title)}</span><span class="wide-date">${esc(d)}</span></div></div>`).join("");
+        <div class="wide-info"><span class="wide-title">${esc(g.title)}</span><span class="wide-date">${esc(kindOf(x))} · ${esc(when(x).slice(0, 10))}</span></div></div>`).join("");
     }
     $("#foot").textContent = `Private archive · list built ${state.built}`;
   }

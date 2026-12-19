@@ -22,9 +22,9 @@ from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_confi
                             load_json, save_json)
 
 ITERATIONS = 310_000
-PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "sha256", "vault")
-PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "sha256", "vault")
-PUBLIC_TEST_KEYS = ("file", "version", "label", "target", "status", "notes", "contents", "size", "added",
+PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault")
+PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "added_at", "sha256", "vault")
+PUBLIC_TEST_KEYS = ("file", "version", "label", "target", "status", "notes", "contents", "size", "added", "added_at",
                     "sha256", "vault")
 PUBLIC_DETAIL_KEYS = ("store_url", "tagline", "description", "release", "publisher", "rating", "rating_count",
                       "age_rating", "age_rating_img", "age_descriptors", "genres", "trailer", "screenshots",
