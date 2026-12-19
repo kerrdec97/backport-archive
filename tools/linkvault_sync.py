@@ -76,6 +76,7 @@ def main():
         return status(key, vaults)
     limit = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else None
     data = load_games()
+    titles = load_json(PRIVATE / "titles.json", {})  # same display names as the site
     done = 0
     last_reupload = 0.0
     for g in data["games"]:
@@ -84,12 +85,20 @@ def main():
             continue
         sig = hashlib.sha1("\n".join(links).encode()).hexdigest()
         have = vaults.get(g["id"])
-        if have and have.get("sig") == sig:
+        title = f"{titles.get(g['id'], {}).get('title') or g['title']} ({g['id']})"[:150]
+        if have and have.get("sig") == sig and have.get("title") == title:
             continue
+        links_changed = not have or have.get("sig") != sig
         if limit is not None and done >= limit:
             break
-        title = f"{g['title']} ({g['id']})"[:150]
         body = {"title": title, "rawLinks": "\n".join(links)}
+        if not links_changed:
+            # Rename only: send the vault's own link list back unchanged.
+            code, cur = call("GET", f"/api/container/{have['slug']}", key)
+            if code != 200 or not isinstance(cur, dict) or "rawLinks" not in cur:
+                print(f"{g['id']}: could not read the vault to rename it ({code})")
+                continue
+            body["rawLinks"] = cur["rawLinks"]
         if have:
             code, r = call("PUT", f"/api/container/{have['slug']}", key, body)
             slug = have["slug"]
@@ -103,6 +112,9 @@ def main():
                            "links": len(links), "updated": time.strftime("%Y-%m-%d %H:%M")}
         save_json(VAULTS, vaults)
         print(f"{g['id']} {g['title']}: {'updated' if have else 'created'} {API}/c/{slug} ({len(links)} links)")
+        done += 1
+        if not links_changed:
+            continue  # only the name changed: the copies already exist
         # Ask LinkVault to copy the files to the other hosts.
         gap = REUPLOAD_GAP - (time.time() - last_reupload)
         if gap > 0:
@@ -111,7 +123,6 @@ def main():
         last_reupload = time.time()
         if code not in (200, 409):
             print(f"    re-upload not started ({code}): {r}")
-        done += 1
     print(f"\n{done} vaults created or updated. {len(vaults)} vaults in private/vaults.json.")
 
 
