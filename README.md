@@ -25,27 +25,64 @@ without the password a visitor only sees the lock screen. The cover images in
 - `viking_folder`: the VikingFile folder the uploads go into.
 - `backport_dirs`: folders whose top-level backport ZIPs are archived.
 - `dlc_dirs`: folders whose sub-folders (`Title (PPSA12345 01.000.000)`) become DLC packs.
+- `test_dirs`: folders of test builds for the **Testing** tab (default `BACKPORT\backports\TESTING`).
+- `linkvault_api_key`: your LinkVault API key (link-vault.org > API).
 
 ## Adding new backports
 
 ```
 python tools/scan_backports.py      # find new ZIPs and DLC folders
 python tools/fetch_covers.py        # covers for new games
+python tools/fetch_details.py       # trailer, ratings, time to beat for new games
 python tools/upload_viking.py       # upload new files to VikingFile
+python tools/linkvault_sync.py      # one LinkVault vault per game + copy to your hosts
 python tools/build_site.py          # re-encrypt the list for the site
 git add -A && git commit -m "Add new backports" && git push
 ```
 
-`upload_viking.py` also writes `private/linkvault_paste.txt` with every
-VikingFile link, ready to paste into LinkVault. Put each LinkVault link into
-the `vault` field of its file in `private/games.json`; the site shows it as the
-main **Mirrors** button, with VikingFile as the fallback.
+`upload_viking.py` reuses files already in your VikingFile account (same name
+and size) instead of uploading them twice. `linkvault_sync.py` makes one vault
+per game from its VikingFile links, records it in `private/vaults.json`, and asks
+LinkVault to copy the files to the hosts set in your LinkVault account. The site
+shows only the vault, as a **LinkVault** button; VikingFile and the other hosts
+are picked on the vault page. A file has no button until its game's vault exists.
+Scripts that change `games.json` take turns (`private/games.lock`), so the
+uploader can run while you scan new files.
 
 Names the scanner understands:
 
 - Backport: `FW 4xx PPSA28502 Pure Pool Pro (01.011.000) backport files.zip`
   (`FW 4xx`, `FW 4.xx standalone`, `FW 5xx +`, `PS5 PRO 9xx`)
 - DLC folder: `The Chant (PPSA03618 01.005.000)`, packed into one ZIP per folder.
+- Test build: a ZIP or a folder in `TESTING` whose name holds the title ID, e.g.
+  `Phantom Blade Zero (PPSA34579 01.304.642) PRO PSSR fix V3`. A folder is packed into one ZIP.
+  The text after `)` is the label; "PRO" in the name marks it as a PS5 Pro test.
+  A `.txt` whose name has NOTES/TEST/README/HOW becomes the "what to test" notes, and a
+  `STATUS.txt` (first line, e.g. `Works on Pro`) sets the status (default *Needs testers*).
+
+## Game details
+
+`fetch_details.py` looks each title ID up on prosperopatches.com (store ID), the
+PlayStation Store (official trailer, star rating, PEGI rating, genres, release
+date, description, screenshots) and HowLongToBeat (hours to beat). Results are
+kept in `private/details.json`. When prosperopatches has no cover, `fetch_covers.py`
+uses the store's official art instead.
+
+Hand-made fixes, all in `private/`:
+
+- `store_overrides.json`: `{"PPSA26136": "UP6312-PPSA26136_00-..."}`, the store page to
+  use when a game's own store ID is delisted or listed under another title ID.
+- `titles.json`: `{"PPSA32310": {"title": "English name", "native": "original name"}}`,
+  the name shown on the site (the original is shown under it and is searchable).
+- `groups.json`: `{"PPSA05999": "PPSA03984"}`, shows a title ID inside another game's card
+  (art books, soundtracks). Title IDs with the same name (other regions) join one card
+  on their own; the European one gives the cover.
+
+## Messages from people
+
+The site's *Request a backport*, *Report an issue* and *Send test result* forms
+build a message, copy it, and open Telegram (@deckerr977), or tell the person to
+send it to `scottish_deckerr` on Discord. Nothing is sent from the site itself.
 
 ## Preview locally
 

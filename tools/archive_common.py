@@ -32,6 +32,7 @@ DEFAULT_CONFIG = {
     "viking_folder": "PS5 Backports",
     "backport_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports"],
     "dlc_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports\WORKING DLC"],
+    "test_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports\TESTING"],
 }
 
 # DLC folder: "The Chant (PPSA03618 01.005.000)"
@@ -40,8 +41,8 @@ DLC_ZIPS = PRIVATE / "dlc_zips"
 
 
 def all_items(game):
-    """Every uploadable file of a game: backport builds, then DLC packs."""
-    return list(game.get("builds", [])) + list(game.get("dlc", []))
+    """Every uploadable file of a game: backport builds, DLC packs, test builds."""
+    return list(game.get("builds", [])) + list(game.get("dlc", [])) + list(game.get("tests", []))
 
 # "FW 4xx PPSA28502 Pure Pool Pro (01.011.000) backport files.zip"
 NAME_RE = re.compile(
@@ -107,15 +108,57 @@ def load_games():
 
 def new_game(gid: str, title: str):
     return {"id": gid, "title": title, "region": "", "publisher": "", "notes": "",
-            "builds": [], "dlc": []}
+            "builds": [], "dlc": [], "tests": []}
 
 
 def save_games(data):
     for g in data["games"]:
         g.setdefault("builds", [])
         g.setdefault("dlc", [])
+        g.setdefault("tests", [])
     data["games"].sort(key=lambda g: g["title"].casefold())
     save_json(GAMES_PATH, data)
+
+
+class ListLock:
+    """Only one script changes games.json at a time (uploader, scanner, ...)."""
+
+    def __init__(self, timeout=1800):
+        self.path = PRIVATE / "games.lock"
+        self.timeout = timeout
+
+    def __enter__(self):
+        import time
+        start = time.time()
+        while True:
+            try:
+                self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                return self
+            except FileExistsError:
+                # A lock older than 10 minutes was left by a killed script.
+                if time.time() - self.path.stat().st_mtime > 600:
+                    self.path.unlink(missing_ok=True)
+                    continue
+                if time.time() - start > self.timeout:
+                    fail("games.json is locked by another script (private/games.lock)")
+                time.sleep(0.5)
+
+    def __exit__(self, *exc):
+        os.close(self.fd)
+        self.path.unlink(missing_ok=True)
+
+
+def update_item(file_name: str, **fields):
+    """Change one file's entry without overwriting anyone else's changes."""
+    with ListLock():
+        data = load_games()
+        for g in data["games"]:
+            for x in all_items(g):
+                if x["file"] == file_name:
+                    x.update(fields)
+                    save_games(data)
+                    return True
+    return False
 
 
 def game_index(data):

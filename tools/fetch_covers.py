@@ -10,6 +10,7 @@ publisher in games.json when they are empty.
 """
 import html
 import io
+import json
 import re
 import sys
 import time
@@ -17,7 +18,7 @@ import urllib.request
 
 from PIL import Image
 
-from archive_common import COVERS, load_games, save_games
+from archive_common import COVERS, PRIVATE, ListLock, load_games, load_json, save_games
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) backport-archive"}
 REGIONS = {"EP": "EUR", "UP": "USA", "JP": "JPN", "HP": "ASIA", "KP": "KOR"}
@@ -34,6 +35,42 @@ def save_image(raw: bytes, dest, max_w: int, quality: int):
     if im.width > max_w:
         im = im.resize((max_w, round(im.height * max_w / im.width)), Image.LANCZOS)
     im.save(dest, "WEBP", quality=quality, method=6)
+
+
+def store_images(cid: str):
+    """Official art from the PlayStation Store page: (square cover, wide background)."""
+    from fetch_details import UA as BROWSER_UA, walk
+    req = urllib.request.Request(f"https://store.playstation.com/en-gb/product/{cid}", headers={"User-Agent": BROWSER_UA})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        page = r.read().decode("utf-8", "replace")
+    roles = {}
+    for b in re.findall(r'<script[^>]*type="application/json"[^>]*>(.*?)</script>', page, re.S):
+        try:
+            o = json.loads(b)
+        except ValueError:
+            continue
+        for x in walk(o):
+            if x.get("type") == "IMAGE" and x.get("role") and x.get("url"):
+                roles.setdefault(x["role"], x["url"])
+    cover = roles.get("MASTER") or roles.get("GAMEHUB_COVER_ART")
+    bg = roles.get("SIXTEEN_BY_NINE_BANNER") or roles.get("BACKGROUND_LAYER_ART") or roles.get("SCREENSHOT")
+    return cover, bg
+
+
+def store_fallback(gid: str) -> str:
+    """When prosperopatches has no art, use the store page found by fetch_details.py."""
+    cid = load_json(PRIVATE / "details.json", {}).get(gid, {}).get("content_id")
+    if not cid:
+        return ""
+    cover, bg = store_images(cid)
+    got = []
+    if cover:
+        save_image(get(cover + "?w=512"), COVERS / f"{gid}.webp", 512, 82)
+        got.append("cover (store)")
+    if bg and not (COVERS / f"{gid}_bg.webp").exists():
+        save_image(get(bg + "?w=1280"), COVERS / f"{gid}_bg.webp", 1280, 70)
+        got.append("background (store)")
+    return ", ".join(got)
 
 
 def fetch_one(game) -> str:
@@ -58,6 +95,20 @@ def fetch_one(game) -> str:
     return ", ".join(got) or "no images on the page"
 
 
+def merge_save(data):
+    """Save only region/publisher, into a fresh copy of the list, under the shared lock,
+    so links the uploader saved meanwhile are kept."""
+    found = {g["id"]: g for g in data["games"]}
+    with ListLock():
+        fresh = load_games()
+        for g in fresh["games"]:
+            src = found.get(g["id"], {})
+            for k in ("region", "publisher"):
+                if src.get(k) and not g.get(k):
+                    g[k] = src[k]
+        save_games(fresh)
+
+
 def main():
     redo = "--all" in sys.argv
     COVERS.mkdir(parents=True, exist_ok=True)
@@ -71,12 +122,17 @@ def main():
         except Exception as e:  # one bad page must not stop the rest
             res = f"failed ({e})"
         if not (COVERS / f"{g['id']}.webp").exists():
+            try:
+                res += "; " + (store_fallback(g["id"]) or "no store art")
+            except Exception as e:
+                res += f"; store art failed ({e})"
+        if not (COVERS / f"{g['id']}.webp").exists():
             missing.append(f"{g['id']} {g['title']}")
         print(f"[{i}/{len(todo)}] {g['id']} {g['title']}: {res}")
         if i % 10 == 0:
-            save_games(data)
+            merge_save(data)
         time.sleep(1.0)
-    save_games(data)
+    merge_save(data)
     if missing:
         print("\nNo cover found for (the site shows a placeholder; drop a square image at "
               "docs/covers/<ID>.webp to fix):")

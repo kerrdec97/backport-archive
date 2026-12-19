@@ -22,7 +22,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from archive_common import (DLC_DIR_RE, DLC_ZIPS, fail, game_index, human_size, load_config,
+from archive_common import (DLC_DIR_RE, DLC_ZIPS, ListLock, fail, game_index, human_size, load_config,
                             load_games, new_game, parse_name, save_games)
 
 TIER_ORDER = {"FW 4.xx": 0, "FW 4.xx standalone": 1, "FW 5.xx+": 2, "PS5 Pro 9.xx+": 3}
@@ -137,8 +137,105 @@ def add_dlc_zip(data, idx, path: Path) -> str:
     return upsert(game["dlc"], path, {"version": ver.group(0) if ver else "", "contents": "DLC files"})
 
 
+NOTE_NAMES = re.compile(r"note|test|readme|how|info", re.IGNORECASE)
+
+
+def parse_test_name(name: str, idx):
+    """'Phantom Blade Zero (PPSA34579 01.304.642) PRO PSSR fix V3' -> id, title, version, label."""
+    m = re.search(r"PPSA\d{5}", name, re.IGNORECASE)
+    if not m:
+        return None
+    gid = m.group(0).upper()
+    ver = re.search(r"\d{2}\.\d{3}\.\d{3}", name)
+    known = idx.get(gid)
+    title = known["title"] if known else (re.split(r"\(|PPSA\d{5}", name, flags=re.IGNORECASE)[0].strip(" -_") or gid)
+    label = re.sub(r"\.zip$", "", name, flags=re.IGNORECASE)
+    after = re.split(r"\)", label, maxsplit=1)
+    label = after[1].strip(" -_") if len(after) > 1 and after[1].strip(" -_") else label
+    return gid, title, ver.group(0) if ver else "", label
+
+
+def test_target(text: str) -> str:
+    t = text.lower()
+    if re.search(r"\bpro\b", t):
+        return "PS5 Pro"
+    if re.search(r"fw ?5|5xx|5\.xx", t):
+        return "FW 5.xx+"
+    if re.search(r"fw ?4|4xx|4\.xx", t):
+        return "FW 4.xx"
+    return "Any PS5"
+
+
+def read_notes(paths) -> str:
+    for p in paths:
+        if p.suffix.lower() == ".txt" and NOTE_NAMES.search(p.stem):
+            return p.read_text(encoding="utf-8", errors="replace").strip()[:1500]
+    return ""
+
+
+def read_status(paths, default="Needs testers") -> str:
+    for p in paths:
+        if p.name.lower() == "status.txt":
+            return p.read_text(encoding="utf-8", errors="replace").strip().splitlines()[0][:40] or default
+    return default
+
+
+def add_test_folder(data, idx, folder: Path) -> str:
+    info = parse_test_name(folder.name, idx)
+    files = sorted(p for p in folder.rglob("*") if p.is_file())
+    if not info or not files:
+        return "skip"
+    gid, title, ver, label = info
+    stamp = hashlib.sha1("|".join(
+        f"{p.relative_to(folder).as_posix()}:{p.stat().st_size}:{int(p.stat().st_mtime)}" for p in files
+    ).encode()).hexdigest()
+    game = get_game(data, idx, gid, title)
+    game.setdefault("tests", [])
+    out_dir = DLC_ZIPS.parent / "test_zips"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{folder.name} TEST.zip"
+    old = next((d for d in game["tests"] if d["file"] == out.name), None)
+    if not out.exists() or not old or old.get("stamp") != stamp:
+        tmp = out.with_suffix(".tmp")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+            for p in files:
+                z.write(p, f"{folder.name}/{p.relative_to(folder).as_posix()}")
+        tmp.replace(out)
+    newest = max(p.stat().st_mtime for p in files)
+    os.utime(out, (newest, newest))
+    extra = {"version": ver, "label": label, "target": test_target(folder.name + " " + " ".join(p.name for p in files)),
+             "notes": read_notes(files), "contents": describe_folder(files, folder), "source": str(folder)}
+    status = read_status(files, (old or {}).get("status", "Needs testers"))
+    r = upsert(game["tests"], out, extra, stamp=stamp)
+    item = next(d for d in game["tests"] if d["file"] == out.name)
+    item["status"] = status
+    item["added"] = time.strftime("%Y-%m-%d", time.localtime(newest))
+    return r
+
+
+def add_test_zip(data, idx, path: Path) -> str:
+    info = parse_test_name(path.name, idx)
+    if not info:
+        return "skip"
+    gid, title, ver, label = info
+    game = get_game(data, idx, gid, title)
+    game.setdefault("tests", [])
+    side = [p for p in path.parent.glob(path.stem + "*.txt")]
+    old = next((d for d in game["tests"] if d["file"] == path.name), None)
+    r = upsert(game["tests"], path, {"version": ver, "label": label, "target": test_target(path.name),
+                                     "notes": side[0].read_text(encoding="utf-8", errors="replace").strip()[:1500] if side else ""})
+    item = next(d for d in game["tests"] if d["file"] == path.name)
+    item.setdefault("status", (old or {}).get("status", "Needs testers"))
+    return r
+
+
 def main():
     cfg = load_config()
+    with ListLock():
+        scan(cfg)
+
+
+def scan(cfg):
     data = load_games()
     idx = game_index(data)
     jobs = []
@@ -160,6 +257,13 @@ def main():
                     jobs.append((add_dlc_folder, p))
                 elif p.suffix.lower() == ".zip":
                     jobs.append((add_dlc_zip, p))
+        for d in map(Path, cfg.get("test_dirs", [])):
+            d.mkdir(parents=True, exist_ok=True)
+            for p in sorted(d.iterdir()):
+                if p.is_dir():
+                    jobs.append((add_test_folder, p))
+                elif p.suffix.lower() == ".zip":
+                    jobs.append((add_test_zip, p))
     if not jobs:
         fail("nothing to scan")
     counts = {"new": 0, "changed": 0, "same": 0, "skip": 0}
@@ -176,10 +280,11 @@ def main():
     save_games(data)
     builds = [b for g in data["games"] for b in g["builds"]]
     dlc = [d for g in data["games"] for d in g["dlc"]]
-    total = sum(x["size"] for x in builds + dlc)
+    tests = [d for g in data["games"] for d in g.get("tests", [])]
+    total = sum(x["size"] for x in builds + dlc + tests)
     print(f"\n{counts['new']} new, {counts['changed']} changed, {counts['same']} unchanged, "
           f"{counts['skip']} skipped. Archive: {len(data['games'])} games, {len(builds)} backports, "
-          f"{len(dlc)} DLC packs, {human_size(total)}.")
+          f"{len(dlc)} DLC packs, {len(tests)} test builds, {human_size(total)}.")
 
 
 if __name__ == "__main__":

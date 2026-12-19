@@ -9,6 +9,8 @@ Change the password by editing config.json and running this again.
 """
 import base64
 import json
+import re
+import unicodedata
 import os
 import time
 
@@ -20,37 +22,98 @@ from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_confi
                             load_json, save_json)
 
 ITERATIONS = 310_000
-PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "sha256", "viking", "vault")
-PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "sha256", "viking", "vault")
+PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "sha256", "vault")
+PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "sha256", "vault")
+PUBLIC_TEST_KEYS = ("file", "version", "label", "target", "status", "notes", "contents", "size", "added",
+                    "sha256", "vault")
+PUBLIC_DETAIL_KEYS = ("store_url", "tagline", "description", "release", "publisher", "rating", "rating_count",
+                      "age_rating", "age_rating_img", "age_descriptors", "genres", "trailer", "screenshots",
+                      "hltb_id", "hltb_main", "hltb_plus", "hltb_100", "hltb_score")
 
 
 def b64(b: bytes) -> str:
     return base64.b64encode(b).decode()
 
 
+REGION_ORDER = ["EUR", "UK", "USA", "ASIA", "JPN"]
+
+
+def fold_title(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+
+def group_versions(games, groups):
+    """One card per game: title IDs with the same name (other regions), or joined by hand in
+    private/groups.json ({"PPSA05999": "PPSA03984"}: member -> main ID), become one entry.
+    The main one gives the cover and details: the hand-picked ID, else the European version."""
+    by_id = {g["id"]: g for g in games}
+    key = {}
+    for g in games:
+        key[g["id"]] = "id:" + groups[g["id"]] if groups.get(g["id"]) in by_id else "t:" + fold_title(g["title"])
+    for main_id in set(groups.values()):
+        if main_id in by_id:
+            key[main_id] = "id:" + main_id
+    buckets = {}
+    for g in games:
+        buckets.setdefault(key[g["id"]], []).append(g)
+    out = []
+    for k, members in buckets.items():
+        def rank(g):
+            if k == "id:" + g["id"]:
+                return (0, 0, 0)
+            reg = REGION_ORDER.index(g["region"]) if g["region"] in REGION_ORDER else len(REGION_ORDER)
+            return (1, 0 if g["cover"] else 1, reg)
+        members.sort(key=rank)
+        main = dict(members[0])
+        if not main["details"].get("description"):
+            main["details"] = next((m["details"] for m in members if m["details"].get("description")), main["details"])
+        main["versions"] = [{"id": m["id"], "region": m["region"],
+                             "title": m["title"] if fold_title(m["title"]) != fold_title(main["title"]) else ""}
+                            for m in members]
+        for part in ("builds", "dlc", "tests"):
+            main[part] = [x for m in members for x in m[part]]
+        main["notes"] = "\n".join(m["notes"] for m in members if m["notes"])
+        out.append(main)
+    return out
+
+
 def main():
     cfg = load_config()
-    pw = cfg.get("site_password", "")
+    # ARCHIVE_TEST_PASSWORD: local testing only; publish with the real password.
+    pw = os.environ.get("ARCHIVE_TEST_PASSWORD") or cfg.get("site_password", "")
     if len(pw) < 8:
         fail('set "site_password" (8+ characters) in private/config.json first')
     data = load_games()
     vaults = load_json(PRIVATE / "vaults.json", {})
+    details = load_json(PRIVATE / "details.json", {})
+    # private/titles.json: English display names for games whose file name is in another
+    # language or carries junk; the original name is kept as "native" (shown and searchable).
+    titles = load_json(PRIVATE / "titles.json", {})
+    # Only the LinkVault link is published: the vault page lists VikingFile and the other hosts.
     for g in data["games"]:
         v = vaults.get(g["id"])
         if v:
-            for x in g["builds"] + g.get("dlc", []):
+            for x in g["builds"] + g.get("dlc", []) + g.get("tests", []):
                 if x.get("viking") and not x.get("vault"):
                     x["vault"] = v["url"]
     games = []
     for g in data["games"]:
+        def tag(rows, keys):
+            return [dict({k: r.get(k, "") for k in keys}, pid=g["id"]) for r in rows]
         games.append({
-            "id": g["id"], "title": g["title"], "region": g.get("region", ""),
+            "id": g["id"], "title": titles.get(g["id"], {}).get("title") or g["title"],
+            "native": titles.get(g["id"], {}).get("native", ""), "region": g.get("region", ""),
             "publisher": g.get("publisher", ""), "notes": g.get("notes", ""),
             "cover": (COVERS / f"{g['id']}.webp").exists(),
             "bg": (COVERS / f"{g['id']}_bg.webp").exists(),
-            "builds": [{k: b.get(k, "") for k in PUBLIC_BUILD_KEYS} for b in g["builds"]],
-            "dlc": [{k: d.get(k, "") for k in PUBLIC_DLC_KEYS} for d in g.get("dlc", [])],
+            "builds": tag(g["builds"], PUBLIC_BUILD_KEYS),
+            "dlc": tag(g.get("dlc", []), PUBLIC_DLC_KEYS),
+            "tests": tag(g.get("tests", []), PUBLIC_TEST_KEYS),
+            "details": {k: v for k, v in details.get(g["id"], {}).items() if k in PUBLIC_DETAIL_KEYS},
         })
+    games = group_versions(games, load_json(PRIVATE / "groups.json", {}))
     payload = json.dumps({"built": time.strftime("%Y-%m-%d %H:%M"), "games": games},
                          ensure_ascii=False, separators=(",", ":")).encode()
     # The salt stays the same between builds, so a device that ticked
@@ -64,8 +127,8 @@ def main():
     ct = AESGCM(key).encrypt(iv, payload, None)
     save_json(DOCS / "data.enc.json", {"v": 1, "kdf": "PBKDF2-SHA256", "iter": ITERATIONS,
                                        "salt": b64(salt), "iv": b64(iv), "data": b64(ct)})
-    items = [x for g in games for x in g["builds"] + g["dlc"]]
-    linked = sum(1 for x in items if x["vault"] or x["viking"])
+    items = [x for g in games for x in g["builds"] + g["dlc"] + g["tests"]]
+    linked = sum(1 for x in items if x["vault"])
     print(f"Wrote docs/data.enc.json: {len(games)} games, {len(items)} files "
           f"({sum(len(g['dlc']) for g in games)} DLC packs), {linked} with download links.")
 

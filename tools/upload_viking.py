@@ -18,7 +18,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from archive_common import PRIVATE, all_items, fail, human_size, load_config, load_games, save_games
+from archive_common import (PRIVATE, all_items, fail, human_size, load_config, load_games,
+                            update_item)
 
 API = "https://vikingfile.com/api"
 UA = "backport-archive/1.0"
@@ -113,9 +114,9 @@ def main():
             link = have.get((b["file"], int(b["size"])))
             if link:
                 b["viking"] = link
+                update_item(b["file"], viking=link)
                 reused += 1
         if reused:
-            save_games(data)
             print(f"{reused} files were already on VikingFile; their links were reused.")
         todo = [(g, b) for g, b in todo if not b.get("viking")]
     if limit:
@@ -133,12 +134,13 @@ def main():
         try:
             b["viking"] = upload(path, user, cfg.get("viking_folder", ""))
             b["uploaded"] = time.strftime("%Y-%m-%d %H:%M")
-            save_games(data)
+            # Save only this file's link, so other scripts' changes are kept.
+            update_item(b["file"], viking=b["viking"], uploaded=b["uploaded"])
             done += 1
             print(f"    {b['viking']}")
         except Exception as e:
             print(f"    FAILED: {e}")
-    n = write_paste_list(data)
+    n = write_paste_list(load_games())
     print(f"\n{done} uploaded. private/linkvault_paste.txt now lists {n} VikingFile links.")
 
 
