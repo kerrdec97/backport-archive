@@ -788,7 +788,27 @@ void MainWindow::saveShots(const QString& dir)
                     showPage(0);
                     QTimer::singleShot(300, this, [this, dir] {
                         grab().save(QDir(dir).filePath("4-upload-log.png"));
-                        QApplication::quit();
+                        if (qEnvironmentVariable("UPLOADER_SHOTS_PUBLISH") != "1") {
+                            QApplication::quit();
+                            return;
+                        }
+                        // Press the big button, then picture the result once everything has settled.
+                        connect(m_runner, &Runner::finished, this, [this, dir] {
+                            auto* wait = new QTimer(this);
+                            connect(wait, &QTimer::timeout, this, [this, dir, wait] {
+                                if (m_busy || m_statusProc)
+                                    return;
+                                wait->stop();
+                                grab().save(QDir(dir).filePath("5-after-publish.png"));
+                                QFile f(QDir(dir).filePath("5-log.txt"));
+                                if (f.open(QIODevice::WriteOnly))
+                                    f.write(m_log->toPlainText().toUtf8());
+                                QApplication::quit();
+                            });
+                            wait->start(300);
+                        });
+                        startPublish();
+                        QTimer::singleShot(2500, this, [this, dir] { grab().save(QDir(dir).filePath("4b-running.png")); });
                     });
                 });
             });
