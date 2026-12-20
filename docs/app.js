@@ -8,6 +8,8 @@
   const KEY_STORE = "bpa.key.v1";
   const VIEW_STORE = "bpa.view.v1";
   const TELEGRAM = "https://t.me/deckerr977";
+  const INBOX = "https://backport-inbox.kerrdec97.workers.dev/submit";
+  const TURNSTILE_SITEKEY = "0x4AAAAAAG4ec4ElqkbJV3ab";
   const DISCORD = "scottish_deckerr";
   const KOFI = "https://ko-fi.com/deckerr97";
   const GUI_ISSUE = "https://github.com/kerrdec97/PS5-Backport-GUI/issues/new?template=bug_report.yml";
@@ -911,7 +913,7 @@
   function openForm(type, preset = {}) {
     formType = type; lastFocus = document.activeElement;
     const f = FORMS[type];
-    $("#f-title").textContent = f.title; $("#f-out").hidden = true;
+    $("#f-title").textContent = f.title; $("#f-out").hidden = true; $("#f-sent").hidden = true; $("#f-send").disabled = false;
     $("#f-sub").innerHTML = esc(f.sub) + (f.guide ? ` <a class="text-link" href="#/report" data-fclose>How to get logs</a>` : "")
       + (f.github ? `<span class="f-alt">Prefer GitHub? Use the <a class="text-link" href="${GUI_ISSUE}" target="_blank" rel="noopener noreferrer">PS5 Backport GUI issue form</a>; it walks you through the logs.</span>` : "");
     $("#f-out-text").textContent = f.files ? "Your message is copied. Paste it to me on Telegram or Discord, then send your log ZIPs and screenshots in the same chat." : "Your message is copied. Paste it to me on Telegram or Discord:";
@@ -940,8 +942,49 @@
       const el = $(`#f-fields [name="${k}"]`); if (el && el.type !== "radio") el.value = v;
     }
     $("#form-modal").hidden = false; document.body.style.overflow = "hidden";
+    renderHuman();
     const first = $$("#f-fields input:not([type=radio]), #f-fields select, #f-fields textarea").find((el) => !el.value);
     (first || $("#f-fields input"))?.focus();
+  }
+  let tsWidget = null;
+  function renderHuman() {
+    if (!window.turnstile) { setTimeout(() => !$("#form-modal").hidden && renderHuman(), 400); return; }
+    if (tsWidget !== null) { turnstile.reset(tsWidget); return; }
+    tsWidget = turnstile.render("#f-ts", { sitekey: TURNSTILE_SITEKEY, theme: "dark", size: "flexible" });
+  }
+  function composeFields() {
+    const f = FORMS[formType], out = [];
+    for (const [name, label] of f.fields) {
+      const checks = $$(`#f-fields input[type=checkbox][name="${name}"]:checked`);
+      const el = $(`#f-fields [name="${name}"]:checked`) || $(`#f-fields [name="${name}"]:not([type=radio]):not([type=checkbox])`);
+      const v = (checks.length ? checks.map((c) => c.value).join(", ") : el?.value || "").trim();
+      if (v) out.push([label.replace(/ \(.*\)$/, ""), v]);
+    }
+    if (!out.some(([l]) => /^title id/i.test(l))) {
+      const game = (out.find(([l]) => /^game/i.test(l)) || [])[1];
+      const g = game && state.games.find((x) => x.title === game);
+      if (g) out.splice(1, 0, ["Title ID", g.id]);
+    }
+    return out;
+  }
+  async function sendPrivately() {
+    const f = FORMS[formType];
+    const token = window.turnstile && tsWidget !== null ? turnstile.getResponse(tsWidget) : "";
+    if (!token) { toast("Please tick the \"verify you're human\" box first."); return; }
+    const btn = $("#f-send"); btn.disabled = true;
+    try {
+      const r = await fetch(INBOX, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: formType, fields: composeFields(), turnstile: token }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || "Could not send it right now.");
+      const box = $("#f-sent");
+      box.innerHTML = `<b>Sent. Thank you!</b> Your reference is <b>#${esc(String(j.ref))}</b>.` + (f.files
+        ? ` If you have log ZIPs or screenshots, send them to me on <a class="text-link" href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> or Discord (${esc(DISCORD)}) and mention #${esc(String(j.ref))}.` : "");
+      box.hidden = false; box.scrollIntoView({ block: "nearest" });
+      toast("Sent. Thank you!");
+    } catch (err) {
+      btn.disabled = false;
+      toast((err && err.message ? err.message : "Could not send it.") + " You can copy it for Telegram or Discord instead.", 5000);
+    } finally { if (tsWidget !== null) turnstile.reset(tsWidget); }
   }
   function closeForm() { $("#form-modal").hidden = true; document.body.style.overflow = ""; lastFocus?.focus?.(); }
   function composeMessage() {
@@ -1025,10 +1068,11 @@
     $$("[data-form]").forEach((b) => b.addEventListener("click", () => { closeDrawer(); openForm(b.dataset.form); }));
     $$("[data-fclose]").forEach((el) => el.addEventListener("click", closeForm));
     $("#f-sub").addEventListener("click", (e) => { if (e.target.closest("[data-fclose]")) { closeForm(); clickNav = true; } });
-    let sendVia = "tg";
+    let sendVia = "inbox";
     $$("[data-send]").forEach((b) => b.addEventListener("click", () => (sendVia = b.dataset.send)));
     $("#msg-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (sendVia === "inbox") { await sendPrivately(); return; }
       const text = composeMessage();
       $("#f-text").textContent = text; $("#f-out").hidden = false;
       await copy(text);

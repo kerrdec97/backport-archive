@@ -1,0 +1,6 @@
+name = "backport-inbox"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+# Secrets GITHUB_TOKEN and TURNSTILE_SECRET are set with `wrangler secret put`, never here.
+account_id = "ca6599dc5c2cc26ac7d1e86c58115b50"

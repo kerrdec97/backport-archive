@@ -629,7 +629,11 @@ code { font-family: var(--mono); font-size: 12.5px; background: var(--bg-2); bor
 .pick-multi { flex-wrap: wrap; }
 .pick-multi label { flex: 1 1 auto; height: 34px; padding: 0 12px; font-size: 12.5px; }
 .f-grid .pick-multi { display: flex; }
-.f-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.f-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.f-or { font-size: 13px; color: var(--muted); margin-left: 6px; }
+.f-human { margin-top: 16px; min-height: 65px; }
+.f-privacy { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.f-sent { margin-top: 16px; padding: 12px 14px; border-radius: var(--radius); border: 1px solid rgba(57,201,138,.4); background: rgba(57,201,138,.1); font-size: 14px; line-height: 1.5; }
 .f-out pre { white-space: pre-wrap; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font: 12.5px var(--mono); max-height: 200px; overflow: auto; margin: 0; }
 
 /* lightbox */
