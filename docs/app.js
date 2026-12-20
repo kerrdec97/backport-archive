@@ -511,7 +511,7 @@
 
           ${g.builds.length ? `<section class="g-section" id="downloads"><h2>Downloads <span class="count">${plural(g.builds.length, "build")}</span></h2>
             ${downloadsHTML(g)}
-            <p class="notice" style="margin-top:12px">${icon("info")}<span>Each download opens its <b>LinkVault</b> page, where you pick VikingFile or another mirror. Check the SHA-256 after downloading.</span></p>
+            <p class="notice" style="margin-top:12px">${icon("info")}<span>Each download opens its <b>LinkVault</b> page, where you pick VikingFile or another mirror. Check the SHA-256 after downloading. Something wrong? See <a class="text-link" href="#/report">how to report it</a>.</span></p>
           </section>` : ""}
 
           ${safeUrl(d.trailer) || shots.length ? `<section class="g-section"><h2>Trailer and screenshots</h2><div class="media">
@@ -672,6 +672,67 @@
     return "";
   }
 
+  VIEWS.report = () => {
+    setTitle("How to report");
+    const step = (n, title, body) => `<li class="howto-step"><span class="howto-n">${n}</span><div><h3>${title}</h3>${body}</div></li>`;
+    $("#view").innerHTML = `
+      <div class="page-head"><div><h1>How to report a problem</h1>
+        <p class="page-sub">A report with the right details and a log can usually be looked at straight away. Without them I have to ask, and it takes much longer.</p></div>
+        <div class="g-actions"><button class="btn btn-primary" data-open-form="report">${icon("flag")}Report an issue</button></div></div>
+      <div class="g-body">
+        <div class="g-main">
+          <section class="g-section"><h2>1. What to include</h2>
+            <div class="panel side-panel"><ul class="checklist">
+              <li><b>Game</b> and its <b>title ID</b> (PPSA…) and <b>game version</b></li>
+              <li><b>Which build</b> you used: the file name from this archive</li>
+              <li>Your <b>console</b> (PS5 or PS5 Pro) and <b>exact firmware</b> (for example 4.03, not "4.xx")</li>
+              <li><b>What happens</b>: crash, black screen, freeze, stuck on a menu, no sound</li>
+              <li><b>When</b> it happens: at boot, after the logo, on a menu, after a few minutes in game, after a cutscene</li>
+              <li>Whether <b>other games</b> work on the same console and firmware</li>
+            </ul></div>
+            <p class="notice" style="margin-top:12px">${icon("info")}<span>Please don't send only "black screen" or "doesn't work": it fits dozens of different causes. The log is what tells them apart.</span></p>
+          </section>
+
+          <section class="g-section"><h2>2. Capture a log with PS5 Backport GUI</h2>
+            <p class="lead" style="margin-bottom:14px">The free <a class="text-link" href="#/tools/backport-gui">PS5 Backport GUI</a> has a <b>Console Logs</b> tab (in <b>Diagnostics</b>) that records the console's log (the klog) and saves it as a ZIP.
+              You need a jailbroken console with an ELF loader listening on port 9021 (the default), with the PC and console on the same network.</p>
+            <ol class="howto">
+              ${step(1, "Connect", `<p>Open <b>Console Logs</b>, enter your console's IP address and click <b>Connect</b>. With <i>Send klog + debug payloads on connect</i> ticked, it sends its payloads to the loader and starts showing the klog.</p>`)}
+              ${step(2, "Reproduce the problem", `<p>Start the game and do whatever makes it go wrong.</p>`)}
+              ${step(3, "Save the right capture", `<div class="howto-cases">
+                <div><b>It crashes</b><span>When the console writes a crash dump, the tab downloads it by itself and saves a <code>…_crash_….zip</code>. Send that ZIP.</span></div>
+                <div><b>Black screen, freeze or stuck on a menu</b><span>While it is stuck, click <b>Capture hang</b>, then <b>Save &amp; Zip logs</b>. Send that ZIP.</span></div>
+                <div><b>Anything else</b><span>No sound, graphics problems or a PS5 Pro issue: click <b>Save &amp; Zip logs</b> after it happens.</span></div>
+              </div>`)}
+              ${step(4, "Find the ZIP", `<p>Logs are saved to <code>Desktop\\PS5 Logs</code>; <b>Open folder</b> takes you there.</p>`)}
+            </ol>
+            <p class="notice warn" style="margin-top:12px">${icon("info")}<span><b>Close any other klog tool first:</b> the console accepts one klog connection at a time. After updating the GUI, <b>restart your console</b> before sending its payloads, or the old payload keeps answering.</span></p>
+          </section>
+
+          <section class="g-section"><h2>3. If you can't capture a log</h2>
+            <p class="lead">Say so in the report and why. Then send what you can: the error code, a photo or screenshot of the error, exactly when it happens, and whether other games or another firmware behave differently.</p>
+          </section>
+
+          <section class="g-section"><h2>4. Send it</h2>
+            <ol class="howto">
+              ${step(1, "Fill in the report form", `<p>Press <b>Report an issue</b> (or <b>Send test result</b> on a test build) and tick the logs you have. The form copies a ready-made message.</p>`)}
+              ${step(2, "Paste it to me", `<p>Paste it on <a class="text-link" href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer">Telegram @deckerr977</a> or Discord <b>scottish_deckerr</b>.</p>`)}
+              ${step(3, "Attach the files in the same chat", `<p>Send the log ZIPs and screenshots as files in that chat. Only I can see a private chat; nothing is posted on this site.</p>`)}
+            </ol>
+          </section>
+        </div>
+        <aside class="g-side">
+          <div class="panel side-panel"><h3>Files to send</h3><ul class="checklist small">
+            <li>Crash dump ZIP</li><li>Hang capture ZIP</li><li>Klog ZIP (Save &amp; Zip logs)</li><li>Screenshots or photos of errors</li></ul></div>
+          <div class="panel side-panel"><h3>Please don't send</h3><ul class="checklist small no">
+            <li>Programs or scripts (<code>.exe</code>, <code>.bat</code>, <code>.js</code> and the like): they are deleted unopened</li>
+            <li>Game files or game executables</li>
+            <li>Passwords, account details or anything personal</li></ul>
+            <p class="side-note">Log file names contain your console's IP address; renaming them is fine.</p></div>
+          <div class="panel side-panel"><h3>A bug in a tool?</h3><p class="side-note" style="margin:0">Problems with PS5 Backport GUI itself go on its <a class="text-link" href="https://github.com/kerrdec97/PS5-Backport-GUI/issues" target="_blank" rel="noopener noreferrer">GitHub issues</a>, with its <b>Export logs</b> ZIP.</p></div>
+        </aside>
+      </div>`;
+  };
   VIEWS.notfound = () => {
     setTitle("Not found");
     $("#view").innerHTML = emptyHTML("search", "That page is not in the archive", `<a href="#/">Go to the home page</a> or search above.`);
@@ -747,6 +808,8 @@
 
   // ---------- message forms ----------
   const CONSOLES = { pick: ["PS5", "PS5 Pro"] };
+  const SYMPTOMS = { pick: ["Crashes", "Black screen or freeze", "Stuck on a menu", "No sound", "Other"] };
+  const LOGS = { multi: ["Crash dump ZIP", "Hang capture ZIP", "Klog (Save & Zip logs)", "Screenshot or photo", "None: I can't capture logs"] };
   const HINTS = { fw: "e.g. 4.03", id: "e.g. PPSA01234", version: "e.g. 01.002.000", game: "" };
   const FORMS = {
     request: {
@@ -756,16 +819,21 @@
       head: "BACKPORT REQUEST",
     },
     report: {
-      title: "Report an issue", sub: "Something not working? Tell me what happened and on which console.",
-      fields: [["game", "Game", "text", true, "full"], ["build", "Which build", "builds", false, "full"], ["fw", "Your firmware", "text"],
-        ["console", "Your console", CONSOLES], ["what", "What happened", "area", true, "full"]],
+      title: "Report an issue", sub: "Something not working? Tell me what happened, on which console, and send your logs.",
+      guide: true, files: true,
+      fields: [["game", "Game", "text", true, "full"], ["build", "Which build", "builds", false, "full"], ["fw", "Your firmware", "text", true],
+        ["console", "Your console", CONSOLES, true], ["symptom", "What does it do", SYMPTOMS, true, "full"],
+        ["what", "What happened (when it happens, what you did just before)", "area", true, "full"],
+        ["logs", "Logs I'm sending", LOGS, false, "full"]],
       head: "ISSUE REPORT",
     },
     result: {
       title: "Send a test result", sub: "Thanks for testing! Tell me how it went.",
       fields: [["game", "Game", "text", true, "full"], ["build", "Test build", "text", true, "full"],
         ["result", "Result", { pick: ["Works", "Partly works", "Does not work"] }, true, "full"], ["console", "Your console", CONSOLES],
-        ["fw", "Your firmware", "text", true], ["notes", "Details (what you tried, where it failed)", "area", false, "full"]],
+        ["fw", "Your firmware", "text", true], ["notes", "Details (what you tried, where it failed)", "area", false, "full"],
+        ["logs", "Logs I'm sending (if it failed)", LOGS, false, "full"]],
+      guide: true, files: true,
       head: "TEST RESULT",
     },
   };
@@ -774,14 +842,20 @@
   function openForm(type, preset = {}) {
     formType = type; lastFocus = document.activeElement;
     const f = FORMS[type];
-    $("#f-title").textContent = f.title; $("#f-sub").textContent = f.sub; $("#f-out").hidden = true;
+    $("#f-title").textContent = f.title; $("#f-out").hidden = true;
+    $("#f-sub").innerHTML = esc(f.sub) + (f.guide ? ` <a class="text-link" href="#/report" data-fclose>How to get logs</a>` : "");
+    $("#f-out-text").textContent = f.files ? "Your message is copied. Paste it to me on Telegram or Discord, then send your log ZIPs and screenshots in the same chat." : "Your message is copied. Paste it to me on Telegram or Discord:";
     const g = preset.game ? state.games.find((x) => x.title === preset.game) : null;
     $("#f-fields").innerHTML = f.fields.map(([name, label, kind, req, cls]) => {
       const r = req ? "required" : "";
       let input;
       if (kind === "area") input = `<textarea name="${name}" ${r}></textarea>`;
-      else if (kind && kind.pick) {
-        input = `<span class="pick" role="radiogroup">${kind.pick.map((o, i) =>
+      else if (kind && kind.multi) {
+        input = `<span class="pick pick-multi">${kind.multi.map((o, i) =>
+          `<input type="checkbox" name="${name}" id="f-${name}-${i}" value="${esc(o)}"><label for="f-${name}-${i}">${esc(o)}</label>`).join("")}</span>`;
+        return `<div class="field ${cls || ""}"><span>${esc(label)}</span>${input}</div>`;
+      } else if (kind && kind.pick) {
+        input = `<span class="pick${kind.pick.length > 3 ? " pick-multi" : ""}" role="radiogroup">${kind.pick.map((o, i) =>
           `<input type="radio" name="${name}" id="f-${name}-${i}" value="${esc(o)}" ${r && !i ? "required" : ""}><label for="f-${name}-${i}">${esc(o)}</label>`).join("")}</span>`;
         return `<div class="field ${cls || ""}"><span>${esc(label)}${req ? " *" : ""}</span>${input}</div>`;
       } else if (kind === "builds") {
@@ -804,8 +878,9 @@
     const f = FORMS[formType];
     const lines = [`[${f.head}]`];
     for (const [name, label] of f.fields) {
-      const el = $(`#f-fields [name="${name}"]:checked`) || $(`#f-fields [name="${name}"]:not([type=radio])`);
-      const v = (el?.value || "").trim();
+      const checks = $$(`#f-fields input[type=checkbox][name="${name}"]:checked`);
+      const el = $(`#f-fields [name="${name}"]:checked`) || $(`#f-fields [name="${name}"]:not([type=radio]):not([type=checkbox])`);
+      const v = (checks.length ? checks.map((c) => c.value).join(", ") : el?.value || "").trim();
       if (v) lines.push(`${label.replace(/ \(.*\)$/, "")}: ${v}`);
     }
     return lines.join("\n");
@@ -857,6 +932,8 @@
       const jump = t.closest("[data-jump]");
       if (jump) { e.preventDefault(); const el = $("#" + jump.dataset.jump); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: "smooth" }); return; }
       if (t.closest("[data-more]")) { $("#desc")?.classList.remove("clamp"); t.closest("[data-more]").remove(); return; }
+      const of = t.closest("[data-open-form]");
+      if (of) { openForm(of.dataset.openForm); return; }
       if (t.closest("[data-report]") && state.page) { openForm("report", { game: state.page.title }); return; }
       if (t.closest("[data-copylink]") && state.page) { copy(location.href.split("#")[0] + "#/game/" + state.page.id).then(() => toast("Link copied")); return; }
       const shot = t.closest("[data-shot]");
@@ -876,6 +953,7 @@
     $("#scrim").addEventListener("click", closeDrawer);
     $$("[data-form]").forEach((b) => b.addEventListener("click", () => { closeDrawer(); openForm(b.dataset.form); }));
     $$("[data-fclose]").forEach((el) => el.addEventListener("click", closeForm));
+    $("#f-sub").addEventListener("click", (e) => { if (e.target.closest("[data-fclose]")) { closeForm(); clickNav = true; } });
     let sendVia = "tg";
     $$("[data-send]").forEach((b) => b.addEventListener("click", () => (sendVia = b.dataset.send)));
     $("#msg-form").addEventListener("submit", async (e) => {
