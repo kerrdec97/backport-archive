@@ -560,7 +560,8 @@
           </div></section>` : ""}
 
           ${g.dlc.length ? `<section class="g-section" id="dlc"><h2>DLC <span class="count">${plural(g.dlc.length, "pack")}</span></h2>
-            <div class="dl-group"><div class="dl-head"><span class="badge dlc">DLC</span><div class="dl-head-text"><b>DLC packs</b><span>Each pack is for the game version it lists; its contents line says what is inside.</span></div></div>
+            <div class="dl-group"><div class="dl-head"><span class="badge dlc">DLC</span><div class="dl-head-text"><b>DLC packs</b><span>Each pack is for the game version it lists; its contents line says what is inside.</span></div>
+              <button class="btn btn-sm btn-ghost" style="margin-left:auto" data-request-dlc>${icon("plus")}Request more DLC</button></div>
             ${g.dlc.map((x) => downloadRow(x, g, "dlc")).join("")}</div>
           </section>` : ""}
 
@@ -594,7 +595,8 @@
   VIEWS.dlc = () => {
     setTitle("DLC");
     const rows = state.games.flatMap((g) => g.dlc.map((x) => ({ g, x }))).sort((a, b) => when(b.x).localeCompare(when(a.x)));
-    $("#view").innerHTML = `<div class="page-head"><div><h1>DLC</h1><p class="page-sub">DLC packs for backported games. Each pack is made for the game version it lists and belongs to its base game's page.</p></div></div>
+    $("#view").innerHTML = `<div class="page-head"><div><h1>DLC</h1><p class="page-sub">DLC packs for backported games. Each pack is made for the game version it lists and belongs to its base game's page.</p></div>
+      <button class="btn btn-primary" data-open-form="dlc">${icon("plus")}Request DLC</button></div>
       ${rows.length ? `<div class="stack">${rows.map(({ g, x }) => `<article class="panel item-card">
         <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
         <div class="item-body"><div class="hero-badges"><span class="badge dlc">DLC</span>${g.tiers.length ? `<span class="badge-note">Base game builds</span>${g.tiers.map((k) => fwBadge(k)).join("")}` : ""}</div>
@@ -603,7 +605,7 @@
           <div class="item-sub"><span>${esc(x.file)}</span></div></div>
         <div class="item-actions">${linked(x) ? `<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}LinkVault</a>` : `<span class="not-up">Link coming soon</span>`}
           <a class="btn btn-sm" href="#/game/${esc(g.id)}">Game page</a></div></article>`).join("")}</div>`
-        : emptyHTML("dlc", "No DLC packs yet")}`;
+        : emptyHTML("dlc", "No DLC packs yet", `Want DLC for a game? <a href="#" data-open-form="dlc">Request it</a>.`)}`;
   };
   VIEWS.testing = () => {
     setTitle("Testing");
@@ -878,6 +880,13 @@
         ["fw", "Your firmware", "text"], ["console", "Your console", CONSOLES], ["notes", "Anything else", "area", false, "full"]],
       head: "BACKPORT REQUEST",
     },
+    dlc: {
+      title: "Request DLC", sub: "Tell me which game and which add-ons you'd like. Fill in what you know.",
+      fields: [["game", "Game name", "text", true, "full"], ["id", "Title ID (PPSA…)", "text"], ["version", "Your game version", "text"],
+        ["addons", "Which DLC (names of the add-ons, or \"all of them\")", "area", true, "full"],
+        ["fw", "Your firmware", "text"], ["console", "Your console", CONSOLES], ["notes", "Anything else", "area", false, "full"]],
+      head: "DLC REQUEST",
+    },
     report: {
       title: "Report an issue", sub: "Something not working? Tell me what happened, on which console, and send your logs.", github: true,
       guide: true, files: true,
@@ -994,7 +1003,8 @@
       if (jump) { e.preventDefault(); const el = $("#" + jump.dataset.jump); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: "smooth" }); return; }
       if (t.closest("[data-more]")) { $("#desc")?.classList.remove("clamp"); t.closest("[data-more]").remove(); return; }
       const of = t.closest("[data-open-form]");
-      if (of) { openForm(of.dataset.openForm); return; }
+      if (of) { e.preventDefault(); openForm(of.dataset.openForm); return; }
+      if (t.closest("[data-request-dlc]") && state.page) { const g = state.page; openForm("dlc", { game: g.title, id: g.id, version: g._version }); return; }
       if (t.closest("[data-report]") && state.page) { openForm("report", { game: state.page.title }); return; }
       if (t.closest("[data-copylink]") && state.page) { copy(location.href.split("#")[0] + "#/game/" + state.page.id).then(() => toast("Link copied")); return; }
       const shot = t.closest("[data-shot]");
