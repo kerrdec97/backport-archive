@@ -1,36 +1,41 @@
 "use strict";
+/* Backport Archive: one-page app over the encrypted archive list.
+   Routes (hash): #/  #/library?q=&fw=&genre=&type=&sort=&view=  #/recent  #/top  #/dlc  #/testing
+   #/tools  #/tools/<slug>  #/game/<ID>. Old links (#PPSA12345) open the game page. */
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const KEY_STORE = "bpa.key.v1";
+  const VIEW_STORE = "bpa.view.v1";
   const TELEGRAM = "https://t.me/deckerr977";
   const DISCORD = "scottish_deckerr";
 
-  const state = { games: [], built: "", tab: "backports", fw: "", q: "", sort: "az", links: "" };
+  const state = { games: [], projects: [], built: "", byId: new Map() };
 
   // ---------- helpers ----------
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
   const safeUrl = (u) => (/^https:\/\//i.test(u || "") ? u : "");
+  const icon = (name, cls = "ic") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
   function size(n) {
     if (!n) return "—";
     const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
     while (n >= 1000 && i < u.length - 1) { n /= 1024; i++; }
     return (i < 2 ? n.toFixed(0) : n.toFixed(1)) + " " + u[i];
   }
-  const fwClass = (t) => (/pro/i.test(t) ? "pro" : /5/.test(t) ? "fw5" : "fw4");
-  // Every build works on its firmware AND above, so every label carries "+".
-  const fwShort = (t) => (/pro/i.test(t) ? "PRO 9+" : /5/.test(t) ? "FW5+" : /standalone/i.test(t) ? "FW4+ SA" : /4/.test(t) ? "FW4+" : "ANY");
-  const statusClass = (s) => (/work|confirm|pass|ok/i.test(s) && !/not|n't/i.test(s) ? "ok" : /fail|not|broken|n't/i.test(s) ? "bad" : /need|test|wait|pending/i.test(s) ? "need" : "info");
+  // Search ignores case, accents and ™/®/punctuation: "yotei" finds "Ghost of Yōtei".
+  const fold = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[’'`™®©]/g, "").replace(/[:;,.!?_/-]/g, " ").replace(/\s+/g, " ").toLowerCase();
   function hue(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
-  function placeholder(g) {
-    const initials = g.title.replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase() || "?";
-    const h = hue(g.id);
-    return `<div class="placeholder" style="background:linear-gradient(135deg,hsl(${h} 55% 32%),hsl(${(h + 60) % 360} 60% 18%))">${esc(initials)}</div>`;
+  function placeholder(title, id) {
+    const initials = String(title).replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase() || "?";
+    const h = hue(id || title);
+    return `<div class="placeholder" style="background:linear-gradient(135deg,hsl(${h} 40% 26%),hsl(${(h + 40) % 360} 45% 14%))">${esc(initials)}</div>`;
   }
-  const coverHTML = (g) => (g.cover ? `<img src="covers/${esc(g.id)}.webp" alt="" loading="lazy" decoding="async">` : placeholder(g));
-  function toast(msg, ms = 2200) {
+  const coverImg = (g, eager) => (g.cover ? `<img src="covers/${esc(g.id)}.webp" alt="" ${eager ? "" : 'loading="lazy"'} decoding="async">` : placeholder(g.title, g.id));
+  const artImg = (g, eager) => (g.bg ? `<img src="covers/${esc(g.id)}_bg.webp" alt="" ${eager ? "" : 'loading="lazy"'} decoding="async">` : coverImg(g, eager));
+  function toast(msg, ms = 2400) {
     const t = $("#toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
   }
@@ -40,6 +45,36 @@
       const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
       const ok = document.execCommand("copy"); ta.remove(); return ok;
     }
+  }
+  const when = (x) => x.added_at || x.added || "";
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const shortDate = (s) => { const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}` : ""; };
+  const newestOf = (items) => items.reduce((a, b) => (when(b) > when(a) ? b : a), items[0]);
+  const linked = (x) => !!safeUrl(x.vault);
+
+  // ---------- firmware: one vocabulary for the whole site ----------
+  // The build tier says which firmware a build is made for (its target). It does not say it was tested:
+  // test reports come only from x.tested (private/compat.json).
+  const TIERS = {
+    fw4: { badge: "FW 4.xx+", name: "FW 4.xx+", target: "Firmware 4.xx and above", cls: "fw4",
+      blurb: "Built for firmware 4.xx and every firmware above it, on PS5 and PS5 Pro." },
+    fw5: { badge: "FW 5.xx+", name: "FW 5.xx+", target: "Firmware 5.xx and above", cls: "fw5",
+      blurb: "Built for firmware 5.xx and every firmware above it, on PS5 and PS5 Pro." },
+    pro: { badge: "PRO 9.xx+", name: "PS5 Pro 9.xx+", target: "PS5 Pro on firmware 9.xx and above", cls: "pro",
+      blurb: "Keeps PS5 Pro features such as PSSR. Pro owners on 9.xx or above should use this build." },
+  };
+  const tierKey = (t) => (/pro/i.test(t) ? "pro" : /5/.test(t) ? "fw5" : "fw4");
+  const isStandalone = (t) => /standalone/i.test(t || "");
+  const fwBadge = (key, extra = "") => `<span class="badge ${TIERS[key].cls}" title="${esc(TIERS[key].target)}">${TIERS[key].badge}${extra}</span>`;
+  function hardware(key, g) {
+    if (key === "pro") return "PS5 Pro only";
+    return g.hasPro ? "PS5 (Pro owners: use the PRO 9.xx+ build)" : "PS5 and PS5 Pro";
+  }
+  const statusClass = (s) => (/work|confirm|pass|ok/i.test(s) && !/not|n't/i.test(s) ? "ok" : /fail|not|broken|n't/i.test(s) ? "bad" : /need|test|wait|pending/i.test(s) ? "need" : "info");
+  function testedText(x) {
+    const t = x.tested || [];
+    if (!t.length) return `<span class="soft">No test reports recorded</span>`;
+    return t.map((r) => `<span class="badge plain">${esc([r.fw, r.console].filter(Boolean).join(" · "))}${r.result ? " — " + esc(r.result) : ""}</span>`).join("");
   }
 
   // ---------- unlock ----------
@@ -88,254 +123,646 @@
     });
   }
 
-  // Search ignores case, accents and ™/®/punctuation: "yotei" finds "Ghost of Yōtei".
-  const fold = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[’'`™®©]/g, "").replace(/[:;,.!?-]/g, " ").replace(/\s+/g, " ").toLowerCase();
+  // ---------- data ----------
+  const GENRE_MERGE = { "Simulator": "Simulation", "シミュレーション": "Simulation", "アドベンチャー": "Adventure" };
   function open(data) {
     state.games = data.games.map((g) => {
-      g.tests = g.tests || []; g.dlc = g.dlc || []; g.details = g.details || {};
+      g.builds = g.builds || []; g.tests = g.tests || []; g.dlc = g.dlc || []; g.details = g.details || {};
       g.versions = g.versions && g.versions.length ? g.versions : [{ id: g.id, region: g.region, title: "" }];
       const items = [...g.builds, ...g.dlc, ...g.tests];
+      const genres = [...new Set((g.details.genres || []).map((x) => GENRE_MERGE[x] || x))];
       return {
-        ...g,
-        _search: fold([g.title, g.native, g.publisher, ...g.versions.map((v) => v.id + " " + v.title), (g.details.genres || []).join(" "), g.tests.map((t) => t.label).join(" ")].join(" ")),
+        ...g, genres,
+        tiers: [...new Set(g.builds.map((b) => tierKey(b.tier)))].sort((a, b) => Object.keys(TIERS).indexOf(a) - Object.keys(TIERS).indexOf(b)),
+        hasPro: g.builds.some((b) => tierKey(b.tier) === "pro"),
+        _items: items,
+        _search: fold([g.title, g.native, g.publisher, g.details.publisher, ...g.versions.map((v) => v.id + " " + v.title),
+          genres.join(" "), items.map((x) => [x.version, x.label, x.file].join(" ")).join(" ")].join(" ")),
         _size: items.reduce((a, b) => a + (b.size || 0), 0),
-        _version: items.map((b) => b.version).filter(Boolean).sort().pop() || "",
+        _version: g.builds.map((b) => b.version).filter(Boolean).sort().pop() || items.map((b) => b.version).filter(Boolean).sort().pop() || "",
+        _newest: items.length ? when(newestOf(items)) : "",
       };
     });
+    state.byId = new Map();
+    for (const g of state.games) for (const v of g.versions) state.byId.set(v.id, g);
+    state.projects = data.projects || [];
     state.built = data.built;
     $("#lock").hidden = true; $("#app").hidden = false;
     $("#pw").value = "";
-    wire(); render(); routeFromHash();
+    fillShell();
+    wire();
+    if (/^#PPSA\d{5}$/i.test(location.hash)) history.replaceState(null, "", "#/game/" + location.hash.slice(1).toUpperCase());
+    route();
+  }
+  const gameOf = (id) => state.byId.get(String(id || "").toUpperCase());
+
+  function fillShell() {
+    const g = state.games;
+    const builds = g.reduce((a, x) => a + x.builds.length, 0);
+    const dlc = g.reduce((a, x) => a + x.dlc.length, 0);
+    const tests = g.reduce((a, x) => a + x.tests.length, 0);
+    const total = g.reduce((a, x) => a + x._size, 0);
+    $("#nc-library").textContent = g.filter((x) => x.builds.length).length;
+    $("#nc-dlc").textContent = dlc || "";
+    $("#nc-testing").textContent = tests || "";
+    $("#nc-tools").textContent = state.projects.length || "";
+    $("#side-stats").innerHTML = [[g.filter((x) => x.builds.length).length, "Games"], [builds, "Builds"], [dlc, "DLC packs"], [size(total), "Archived"]]
+      .map(([n, l]) => `<div><b>${esc(n)}</b><span>${l}</span></div>`).join("");
+    $("#built").textContent = `List updated ${state.built}`;
   }
 
-  // ---------- filtering ----------
-  const itemsOf = (g, tab = state.tab) => (tab === "dlc" ? g.dlc : tab === "tests" ? g.tests : g.builds);
-  const linked = (x) => !!x.vault;
-  const when = (x) => x.added_at || x.added || "";
-  const newest = (items) => items.reduce((a, b) => (when(b) > when(a) ? b : a), items[0]);
-  const kindOf = (x) => (x.tier ? fwShort(x.tier) : x.target || "DLC");
+  // ---------- components ----------
+  const ratingHTML = (d) => (d.rating ? `<span class="rating" title="PlayStation Store rating">${icon("star")}${d.rating.toFixed(1)}</span>` : "");
+  function gameBadges(g, mode) {
+    if (mode === "dlc") return `<span class="badge dlc">DLC</span>`;
+    if (mode === "testing") return [...new Set(g.tests.map((t) => (/pro/i.test(t.target) ? "PRO TEST" : "TEST")))].map((t) => `<span class="badge ${t === "PRO TEST" ? "pro" : "test"}">${t}</span>`).join("");
+    return g.tiers.map((k) => fwBadge(k)).join("") + (g.tests.length && mode !== "plain" ? `<span class="badge test">TEST</span>` : "");
+  }
+  function cardHTML(g, opts = {}) {
+    const extra = g.versions.length > 1 ? `<span class="more-ids" title="${esc(g.versions.map((v) => v.id).join(", "))}">+${g.versions.length - 1}</span>` : "";
+    const bottomLeft = opts.date ? esc(shortDate(g._newest)) : g._version ? "v" + esc(g._version) : "";
+    return `<a class="card" href="#/game/${esc(g.id)}" title="${esc(g.title)}">
+      <div class="card-art">${coverImg(g)}<div class="card-badges">${gameBadges(g, opts.mode)}</div></div>
+      <div class="card-body">
+        <div class="card-title">${esc(g.title)}</div>
+        <div class="card-meta"><span><span class="mono">${esc(g.id)}</span>${extra}</span>${ratingHTML(g.details)}</div>
+        <div class="card-meta"><span>${bottomLeft}</span><span>${size(g._size)}</span></div>
+      </div></a>`;
+  }
+  function listHTML(list, opts = {}) {
+    const head = `<div class="list-row list-head"><span></span><span>Game</span><span class="hide-sm">Title ID</span><span class="hide-sm hide-md">Region</span><span class="hide-sm">Firmware</span><span class="num hide-sm hide-md">Size</span><span class="num">Rating</span></div>`;
+    return `<div class="list">${head}${list.map((g) => `<a class="list-row" href="#/game/${esc(g.id)}">
+      <span class="list-thumb">${coverImg(g)}</span>
+      <span style="min-width:0"><div class="list-title">${esc(g.title)}</div><div class="list-sub">${esc([g._version && "v" + g._version, opts.date && "Added " + g._newest.slice(0, 10), (g.genres || []).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}</div></span>
+      <span class="list-cell mono hide-sm">${esc(g.id)}${g.versions.length > 1 ? ` +${g.versions.length - 1}` : ""}</span>
+      <span class="list-cell hide-sm hide-md">${esc(g.region || "—")}</span>
+      <span class="list-badges hide-sm">${gameBadges(g, opts.mode)}</span>
+      <span class="list-cell num hide-sm hide-md">${size(g._size)}</span>
+      <span class="list-cell num">${g.details.rating ? ratingHTML(g.details) : "—"}</span></a>`).join("")}</div>`;
+  }
+  const sectionHead = (title, right = "") => `<div class="section-head"><h2>${title}</h2>${right}</div>`;
+  const emptyHTML = (ic, title, text = "") => `<div class="empty">${icon(ic)}<b>${title}</b>${text ? `<span>${text}</span>` : ""}</div>`;
 
-  function visible() {
-    const q = fold(state.q).trim();
-    let list = state.games.filter((g) => itemsOf(g).length);
-    if (state.tab === "backports" && state.fw) {
-      list = list.filter((g) => g.builds.some((b) => (state.fw === "FW 4.xx" ? b.tier.startsWith("FW 4") : b.tier === state.fw)));
-    }
-    if (state.links === "ok") list = list.filter((g) => itemsOf(g).some(linked));
-    if (state.links === "missing") list = list.filter((g) => itemsOf(g).some((x) => !linked(x)));
-    if (q) list = list.filter((g) => q.split(/\s+/).every((w) => g._search.includes(w)));
+  // ---------- router ----------
+  function parseRoute() {
+    const raw = location.hash.slice(1) || "/";
+    if (/^PPSA\d{5}$/i.test(raw)) return { name: "game", id: raw.toUpperCase(), params: new URLSearchParams() };
+    const [path, qs] = (raw.startsWith("/") ? raw : "/").split("?");
+    const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+    const params = new URLSearchParams(qs || "");
+    const name = parts[0] || "home";
+    return { name, parts, params, id: parts[1] };
+  }
+  const VIEWS = {};
+  let current = { name: "" };
+  const scrollMem = new Map();
+  let clickNav = false;
+  function route() {
+    const r = parseRoute();
+    current = r;
+    const view = VIEWS[r.name] || VIEWS.notfound;
+    $$(".nav-link[data-nav]").forEach((a) => a.toggleAttribute("aria-current", false));
+    const navKey = r.name === "game" ? "" : r.name === "tools" ? "tools" : r.name;
+    const active = $(`.nav-link[data-nav="${navKey}"]`);
+    if (active) active.setAttribute("aria-current", "page");
+    const q = $("#q");
+    if (document.activeElement !== q) q.value = ["library", "recent", "top"].includes(r.name) ? r.params.get("q") || "" : "";
+    $$("#view video").forEach((v) => v.pause());
+    view(r);
+    closeDrawer();
+    const key = location.hash;
+    if (clickNav || !scrollMem.has(key)) window.scrollTo(0, 0); else window.scrollTo(0, scrollMem.get(key));
+    clickNav = false;
+  }
+  function setParams(mut) {
+    const r = parseRoute();
+    const p = new URLSearchParams(r.params);
+    mut(p);
+    for (const [k, v] of [...p]) if (!v) p.delete(k);
+    const qs = p.toString();
+    history.replaceState(null, "", `#/${r.parts.join("/") || ""}${qs ? "?" + qs : ""}`);
+    current = parseRoute();
+    (VIEWS[current.name] || VIEWS.notfound)(current);
+  }
+  const setTitle = (t) => (document.title = t ? `${t} · Backport Archive` : "Backport Archive");
+
+  // ---------- home ----------
+  VIEWS.home = () => {
+    setTitle("");
+    const games = state.games.filter((g) => g.builds.length);
+    const recent = [...state.games].filter((g) => g._items.length).sort((a, b) => b._newest.localeCompare(a._newest));
+    const featured = recent.filter((g) => g.bg && g.builds.length).slice(0, 5);
+    const top = [...games].filter((g) => g.details.rating && (g.details.rating_count || 0) >= 50).sort((a, b) => b.details.rating - a.details.rating || (b.details.rating_count || 0) - (a.details.rating_count || 0)).slice(0, 12);
+    const tierCount = (k) => games.filter((g) => g.tiers.includes(k)).length;
+    const dlcN = state.games.reduce((a, g) => a + g.dlc.length, 0);
+    const testN = state.games.reduce((a, g) => a + g.tests.length, 0);
+    const builds = games.reduce((a, g) => a + g.builds.length, 0);
+    const az = [...games].sort((a, b) => a.title.localeCompare(b.title)).slice(0, 18);
+    const genreCounts = {};
+    games.forEach((g) => g.genres.forEach((x) => (genreCounts[x] = (genreCounts[x] || 0) + 1)));
+    const genres = Object.entries(genreCounts).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 12);
+
+    $("#view").innerHTML = `
+      ${featured.length ? `<section class="hero" id="hero" aria-roledescription="carousel" aria-label="Recently added">
+        ${featured.map((g, i) => {
+          const x = newestOf(g._items);
+          return `<div class="hero-slide" data-slide="${i}" ${i ? "hidden" : ""} aria-label="${i + 1} of ${featured.length}">
+            <div class="hero-art">${artImg(g, i === 0)}</div>
+            <div class="hero-body">
+              <span class="eyebrow">Recently added · ${esc(shortDate(when(x)))}</span>
+              <h1 class="hero-title">${esc(g.title)}</h1>
+              ${heroText(g) ? `<p class="hero-text">${esc(heroText(g))}</p>` : ""}
+              <div class="hero-badges">${gameBadges(g)}${g._version ? `<span class="badge plain">v${esc(g._version)}</span>` : ""}</div>
+              <div class="hero-actions"><a class="btn btn-primary btn-lg" href="#/game/${esc(g.id)}">View game ${icon("chev-r")}</a>
+                <a class="btn btn-lg" href="#/recent">All recent releases</a></div>
+            </div></div>`;
+        }).join("")}
+        ${featured.length > 1 ? `<div class="hero-ctrl"><button class="icon-btn" data-hero="-1" aria-label="Previous">${icon("chev-l")}</button>
+          <div class="hero-dots">${featured.map((g, i) => `<button class="${i ? "" : "on"}" data-dot="${i}" aria-label="Show ${esc(g.title)}"></button>`).join("")}</div>
+          <button class="icon-btn" data-hero="1" aria-label="Next">${icon("chev-r")}</button></div>` : ""}
+      </section>` : ""}
+
+      <div class="quick">
+        <a class="panel quick-tile" href="#/library"><span class="quick-icon">${icon("library")}</span><span><b>Library</b><span>${plural(games.length, "game")} · ${plural(builds, "build")}</span></span>${icon("chev-r", "ic ic-go")}</a>
+        <a class="panel quick-tile" href="#/dlc"><span class="quick-icon">${icon("dlc")}</span><span><b>DLC</b><span>${plural(dlcN, "DLC pack")}</span></span>${icon("chev-r", "ic ic-go")}</a>
+        <a class="panel quick-tile" href="#/testing"><span class="quick-icon">${icon("flask")}</span><span><b>Testing</b><span>${testN ? plural(testN, "build") + (testN === 1 ? " needs" : " need") + " testers" : "No open tests"}</span></span>${icon("chev-r", "ic ic-go")}</a>
+        <a class="panel quick-tile" href="#/tools"><span class="quick-icon">${icon("tools")}</span><span><b>Tools</b><span>${plural(state.projects.length, "project")}</span></span>${icon("chev-r", "ic ic-go")}</a>
+      </div>
+
+      <section class="section">
+        ${sectionHead("Browse by firmware")}
+        <div class="fw-tiles">${Object.entries(TIERS).map(([k, t]) => `<a class="panel fw-tile ${t.cls}" href="#/library?fw=${k}">
+          <div class="fw-tile-head"><h3>${t.name}</h3><span class="count">${plural(tierCount(k), "game")}</span></div>
+          <p>${esc(t.blurb)}</p></a>`).join("")}</div>
+      </section>
+
+      <section class="section">
+        ${sectionHead("Recently added", `<a class="text-link" href="#/recent">View all ${icon("chev-r")}</a>`)}
+        <div class="row">${recent.slice(0, 12).map((g) => cardHTML(g, { date: true })).join("")}</div>
+      </section>
+
+      ${top.length ? `<section class="section">
+        ${sectionHead("Top rated", `<a class="text-link" href="#/top">View all ${icon("chev-r")}</a>`)}
+        <div class="row">${top.map((g) => cardHTML(g)).join("")}</div>
+      </section>` : ""}
+
+      ${state.projects.length ? `<section class="section">
+        ${sectionHead("Tools and projects", `<a class="text-link" href="#/tools">All tools ${icon("chev-r")}</a>`)}
+        <div class="tool-grid">${state.projects.slice(0, 4).map(toolCard).join("")}</div>
+      </section>` : ""}
+
+      <section class="section">
+        ${sectionHead(`Library <span class="count">${plural(games.length, "game")}</span>`, `<a class="text-link" href="#/library">Open the library ${icon("chev-r")}</a>`)}
+        ${genres.length ? `<div class="genres" style="margin-bottom:16px">${genres.map(([x, n]) => `<a class="genre" href="#/library?genre=${encodeURIComponent(x)}">${esc(x)} <span style="color:var(--faint);margin-left:6px">${n}</span></a>`).join("")}</div>` : ""}
+        <div class="grid">${az.map((g) => cardHTML(g)).join("")}</div>
+        <div style="display:flex;justify-content:center;margin-top:20px"><a class="btn btn-lg" href="#/library">View all ${games.length} games ${icon("chev-r")}</a></div>
+      </section>`;
+    wireHero();
+  };
+  function heroText(g) {
+    const d = g.details, tag = (d.tagline || "").trim();
+    let s = (d.description || "").trim();
+    if (tag && s.toLowerCase().startsWith(tag.toLowerCase())) s = s.slice(tag.length).trim();
+    return s.split(/\n+/).find((l) => l.length > 40) || s || tag;
+  }
+  function wireHero() {
+    const hero = $("#hero"); if (!hero) return;
+    const slides = $$(".hero-slide", hero), dots = $$("[data-dot]", hero);
+    let i = 0;
+    const show = (n) => {
+      i = (n + slides.length) % slides.length;
+      slides.forEach((s, k) => (s.hidden = k !== i));
+      dots.forEach((d, k) => d.classList.toggle("on", k === i));
+      const img = $("img[loading=lazy]", slides[i]); if (img) img.loading = "eager";
+    };
+    hero.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-hero]"); if (b) show(i + +b.dataset.hero);
+      const d = e.target.closest("[data-dot]"); if (d) show(+d.dataset.dot);
+    });
+  }
+
+  // ---------- library ----------
+  const SORTS = { az: "Name A–Z", za: "Name Z–A", new: "Recently added", rating: "Highest rated", size: "Largest first", id: "Title ID" };
+  const TYPES = { all: "All content", backports: "Backports", dlc: "DLC", testing: "Test builds" };
+  function filterGames(p) {
+    const q = fold(p.get("q") || "").trim();
+    const fw = p.get("fw"), genre = p.get("genre"), type = p.get("type") || "all", links = p.get("links");
+    let list = state.games.filter((g) => (type === "backports" ? g.builds.length : type === "dlc" ? g.dlc.length : type === "testing" ? g.tests.length : g._items.length));
+    if (fw && TIERS[fw]) list = list.filter((g) => g.tiers.includes(fw));
+    if (genre) list = list.filter((g) => g.genres.includes(genre));
+    if (links === "missing") list = list.filter((g) => g._items.some((x) => !linked(x)));
+    if (q) list = list.filter((g) => q.split(" ").every((w) => g._search.includes(w)));
+    const sort = p.get("sort") || "az";
     const by = {
       az: (a, b) => a.title.localeCompare(b.title),
       za: (a, b) => b.title.localeCompare(a.title),
-      new: (a, b) => newest(itemsOf(b)).localeCompare(newest(itemsOf(a))) || a.title.localeCompare(b.title),
-      rating: (a, b) => (b.details.rating || 0) - (a.details.rating || 0) || a.title.localeCompare(b.title),
+      new: (a, b) => b._newest.localeCompare(a._newest) || a.title.localeCompare(b.title),
+      rating: (a, b) => (b.details.rating || 0) - (a.details.rating || 0) || (b.details.rating_count || 0) - (a.details.rating_count || 0),
       size: (a, b) => b._size - a._size,
       id: (a, b) => a.id.localeCompare(b.id),
-    }[state.sort];
+    }[sort] || ((a, b) => a.title.localeCompare(b.title));
     return list.sort(by);
   }
+  function libraryView(r, preset) {
+    const p = new URLSearchParams(r.params);
+    if (preset.sort && !p.get("sort")) p.set("sort", preset.sort);
+    const view = p.get("view") || localStorage.getItem(VIEW_STORE) || "grid";
+    const list = filterGames(p);
+    setTitle(preset.title);
+    const genreCounts = {};
+    state.games.forEach((g) => g.genres.forEach((x) => (genreCounts[x] = (genreCounts[x] || 0) + 1)));
+    const genres = Object.keys(genreCounts).sort();
+    const missing = state.games.some((g) => g._items.some((x) => !linked(x)));
+    const fw = p.get("fw") || "", type = p.get("type") || "all";
+    const chips = [];
+    if (p.get("q")) chips.push(["q", `“${p.get("q")}”`]);
+    if (fw) chips.push(["fw", TIERS[fw]?.name || fw]);
+    if (p.get("genre")) chips.push(["genre", p.get("genre")]);
+    if (type !== "all") chips.push(["type", TYPES[type]]);
+    if (p.get("links")) chips.push(["links", "No link yet"]);
 
-  // ---------- render ----------
-  function statusDot(items) {
-    const n = items.filter(linked).length;
-    if (n === items.length) return "";  // the normal case: nothing to flag
-    const cls = n === 0 ? "none" : n === items.length ? "ok" : "part";
-    const title = n === 0 ? "No download link yet" : n === items.length ? "Download links ready" : `${n} of ${items.length} files have download links`;
-    return `<span class="dot ${cls}" title="${title}"></span>`;
+    $("#view").innerHTML = `
+      <div class="page-head"><div><h1>${esc(preset.title)}</h1><p class="page-sub">${esc(preset.sub)}</p></div></div>
+      <div class="panel filters" role="toolbar" aria-label="Filters">
+        <div class="seg" role="group" aria-label="Firmware">
+          <button data-set="fw=" class="${fw ? "" : "on"}"><span class="lg">All firmware</span><span class="sm">All</span></button>
+          ${Object.entries(TIERS).map(([k, t]) => `<button data-set="fw=${k}" class="${t.cls} ${fw === k ? "on" : ""}"><span class="lg">${t.name}</span><span class="sm">${t.badge}</span></button>`).join("")}
+        </div>
+        <select class="select" data-param="type" aria-label="Content type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${type === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <select class="select" data-param="genre" aria-label="Genre"><option value="">All genres</option>${genres.map((x) => `<option ${p.get("genre") === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+        ${missing ? `<select class="select" data-param="links" aria-label="Download links"><option value="">All downloads</option><option value="missing" ${p.get("links") ? "selected" : ""}>No link yet</option></select>` : ""}
+        <div class="filters-end">
+        <select class="select" data-param="sort" aria-label="Sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${(p.get("sort") || "az") === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <div class="seg" role="group" aria-label="View">
+          <button data-view="grid" class="${view === "grid" ? "on" : ""}" aria-label="Grid view" title="Grid view">${icon("grid")}</button>
+          <button data-view="list" class="${view === "list" ? "on" : ""}" aria-label="List view" title="List view">${icon("list")}</button>
+        </div></div>
+      </div>
+      <div class="active-filters"><span>${plural(list.length, "result")}</span>${chips.map(([k, v]) => `<button class="chip-x" data-clear="${k}">${esc(v)}${icon("x")}</button>`).join("")}
+        ${chips.length > 1 ? `<button class="text-link" data-clear="all">Clear all</button>` : ""}</div>
+      ${list.length ? (view === "list" ? listHTML(list, { date: preset.date, mode: type === "dlc" ? "dlc" : type === "testing" ? "testing" : "" })
+        : `<div class="grid">${list.map((g) => cardHTML(g, { date: preset.date || p.get("sort") === "new", mode: type === "dlc" ? "dlc" : type === "testing" ? "testing" : "" })).join("")}</div>`)
+        : emptyHTML("search", "Nothing matches", `Try another search or <a href="#" data-clear="all">clear the filters</a>.`)}`;
   }
-  function badges(g) {
-    if (state.tab === "dlc") return `<span class="badge dlc">DLC</span>`;
-    if (state.tab === "tests") return [...new Set(g.tests.map((t) => t.target))].map((t) => `<span class="badge ${/pro/i.test(t) ? "pro" : "test"}">${esc(/pro/i.test(t) ? "PRO TEST" : "TEST")}</span>`).join("");
-    const hasPro = g.builds.some((b) => /pro/i.test(b.tier)) || (g.tests || []).some((t) => /pro/i.test(t.target));
-    const tip = (t) => (/pro/i.test(t) ? "PS5 Pro, firmware 9.xx and above"
-      : `Firmware ${/5/.test(t) ? "5" : "4"}.xx and above, ${hasPro ? "base PS5 (Pro owners: use the PRO 9+ build, or the Pro test build)" : "PS5 and PS5 Pro"}`);
-    return [...new Set(g.builds.map((b) => fwShort(b.tier)))].map((t) => `<span class="badge ${fwClass(t)}" title="${esc(tip(t))}">${t}</span>`).join("");
+  VIEWS.library = (r) => libraryView(r, { title: "Library", sub: "Every game in the archive. Open a game for its builds, DLC and compatibility." });
+  VIEWS.recent = (r) => libraryView(r, { title: "Recently added", sub: "Newest uploads first: backports, DLC packs and test builds.", sort: "new", date: true });
+  VIEWS.top = (r) => libraryView(r, { title: "Top rated", sub: "Sorted by PlayStation Store rating.", sort: "rating" });
+
+  // ---------- game page ----------
+  function downloadRow(x, g, kind, i) {
+    const multi = g.versions.length > 1;
+    const v = multi ? g.versions.find((y) => y.id === x.pid) : null;
+    const meta = [
+      x.version && `<span>Version ${esc(x.version)}</span>`, `<span>${size(x.size)}</span>`, x.added && `<span>Added ${esc(x.added)}</span>`,
+      kind === "dlc" && x.contents && `<span>${esc(x.contents)}</span>`,
+      v && `<span><span class="mono">${esc(v.id)}</span>${v.title ? " · " + esc(v.title) : ""}</span>`,
+      x.sha256 && `<a href="#" class="copy-sha" data-sha="${esc(x.sha256)}" title="Copy the full SHA-256">${icon("copy")}SHA-256 ${esc(x.sha256.slice(0, 8))}…</a>`,
+    ].filter(Boolean).join("");
+    const actions = [linked(x) ? `<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer" title="Opens the LinkVault page: pick VikingFile or another host there">${icon("download")}LinkVault</a>` : `<span class="not-up">Link coming soon</span>`];
+    if (kind === "test") actions.push(`<button class="btn btn-sm" data-result="${i}">Send test result</button>`);
+    return `<div class="dl-row"><div style="min-width:0"><div class="dl-file">${esc(x.file)}</div>
+      <div class="dl-meta">${meta}</div>${kind === "test" && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
+      ${kind !== "test" && (x.tested || []).length ? `<div class="dl-meta">Tested: ${testedText(x)}</div>` : ""}</div>
+      <div class="dl-actions">${actions.join("")}</div></div>`;
   }
-  function cardHTML(g) {
-    const items = itemsOf(g);
-    const sz = items.reduce((a, b) => a + (b.size || 0), 0);
-    const sub = state.tab === "tests"
-      ? `<div class="card-label">${esc(items.map((t) => t.label).join(" · "))}</div><div class="card-meta"><span class="status ${statusClass(items[0].status)}">${esc(items[0].status || "Needs testers")}</span><span>${size(sz)}</span></div>`
-      : `<div class="card-meta"><span>${esc(g.id)}${g.versions.length > 1 ? ` <span class="more-ids" title="${esc(g.versions.map((v) => v.id).join(", "))}">+${g.versions.length - 1}</span>` : ""}</span><span>${g.details.rating ? "★ " + g.details.rating.toFixed(1) : size(sz)}</span></div>`;
-    return `<article class="card" tabindex="0" data-id="${esc(g.id)}">
-      <div class="cover">${coverHTML(g)}${statusDot(items)}<div class="fw-badges">${badges(g)}</div></div>
-      <div class="card-body"><div class="card-title" title="${esc(g.title)}">${esc(g.title)}</div>${sub}</div></article>`;
-  }
-
-  function render() {
-    const all = state.games;
-    const count = (k) => all.filter((g) => itemsOf(g, k).length).length;
-    $("#n-backports").textContent = count("backports"); $("#n-dlc").textContent = count("dlc"); $("#n-tests").textContent = count("tests");
-    $$(".tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === state.tab));
-    $("#fw-chips").style.visibility = state.tab === "backports" ? "" : "hidden";
-    $("#test-intro").hidden = state.tab !== "tests";
-    $("#grid-title").textContent = { backports: "Backport library", dlc: "DLC library", tests: "Test builds" }[state.tab];
-
-    const files = all.flatMap((g) => itemsOf(g));
-    const up = files.filter(linked).length;
-    const total = size(files.reduce((a, b) => a + b.size, 0));
-    const stat = (n, label, cls = "") => `<span class="stat ${cls}"><b>${n}</b>${label}</span>`;
-    const links = up === files.length ? stat("All", "downloads ready", "good") : stat(`${up}/${files.length}`, "with download links");
-    $("#stats").innerHTML = state.tab === "dlc"
-      ? stat(files.length, "DLC packs") + stat(total, "in total") + links
-      : state.tab === "tests"
-        ? stat(files.length, "test builds") + stat(files.filter((t) => statusClass(t.status) === "need").length, "need testers")
-        : stat(count("backports"), "games") + stat(files.length, "builds") + stat(total, "archived") + links;
-
-    // The "download links" filter only helps while some files still have no link.
-    const allLinked = up === files.length;
-    if (allLinked && state.links) { state.links = ""; $("#links-filter").value = ""; }
-    $("#links-filter").hidden = allLinked;
-    // A tab with nothing in it yet: no counters, filters or headings, just a friendly note.
-    const tabEmpty = files.length === 0;
-    $(".toolbar").hidden = tabEmpty; $("#stats").hidden = tabEmpty; $("#fw-legend").hidden = state.tab !== "backports"; $(".grid-head").hidden = tabEmpty;
-
-    const list = visible();
-    $("#grid").innerHTML = list.map(cardHTML).join("");
-    $("#empty").hidden = list.length > 0;
-    $("#empty").innerHTML = tabEmpty && state.tab === "tests"
-      ? `<b>No test builds right now.</b><br>New fixes that need testing, like PS5 Pro builds, show up here. Follow on <a href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer">Telegram</a> to hear when one goes up.`
-      : tabEmpty ? "<b>Nothing here yet.</b>" : state.q ? `No games match “${esc(state.q)}”.` : "No games match these filters.";
-    $("#count").textContent = `${list.length} ${list.length === 1 ? "game" : "games"}`;
-
-    const showRecent = !state.q && !state.fw && !state.links && state.tab !== "tests";
-    $("#recent-wrap").hidden = !showRecent;
-    if (showRecent) {
-      const recent = all.filter((g) => itemsOf(g).length).map((g) => ({ g, x: newest(itemsOf(g)) }))
-        .sort((a, b) => when(b.x).localeCompare(when(a.x))).slice(0, 12);
-      $("#recent").innerHTML = recent.map(({ g, x }) => `<div class="wide" tabindex="0" data-id="${esc(g.id)}">
-        ${g.bg ? `<img src="covers/${esc(g.id)}_bg.webp" alt="" loading="lazy">` : g.cover ? `<img src="covers/${esc(g.id)}.webp" alt="" loading="lazy">` : placeholder(g)}
-        <div class="wide-info"><span class="wide-title">${esc(g.title)}</span><span class="wide-date">${esc(kindOf(x))} · ${esc(when(x).slice(0, 10))}</span></div></div>`).join("");
-    }
-    $("#foot").textContent = `Private archive · list built ${state.built}`;
-  }
-
-  // ---------- details panel ----------
-  function linkButtons(x) {
-    const links = [];
-    if (safeUrl(x.vault)) links.push(`<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer" title="Opens the LinkVault page: pick VikingFile or another host there">LinkVault</a>`);
-    return links.join("") || `<span class="not-up">Link coming soon</span>`;
-  }
-  const shaLink = (x) => (x.sha256 ? ` · <a href="#" class="copy-sha" data-sha="${esc(x.sha256)}" title="Copy SHA-256">sha ${esc(x.sha256.slice(0, 10))}…</a>` : "");
-  function fileRow(x, kind) {
-    const tag = kind === "dlc" ? `<span class="badge dlc">DLC</span>` : `<span class="badge ${fwClass(x.tier)}">${esc(fwShort(x.tier))}</span>`;
-    const meta = [x.version && "v" + x.version, size(x.size), x.added && "added " + x.added, kind === "dlc" && x.contents].filter(Boolean).map(esc).join(" · ");
-    return `<div class="build">${tag}
-      <div class="build-info"><div class="build-file" title="${esc(x.file)}">${esc(x.file)}</div><div class="build-meta">${meta}${shaLink(x)}</div></div>
-      <div class="build-links">${linkButtons(x)}</div></div>`;
-  }
-  function testRow(x, i) {
-    const meta = [x.target, x.version && "v" + x.version, size(x.size), x.added && "added " + x.added].filter(Boolean).map(esc).join(" · ");
-    return `<div class="build test-row"><span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span>
-      <div class="build-info"><div class="build-file" title="${esc(x.file)}">${esc(x.label || x.file)}</div><div class="build-meta">${meta}${shaLink(x)}</div>
-      ${x.notes ? `<div class="test-notes">${esc(x.notes)}</div>` : ""}</div>
-      <div class="build-links">${linkButtons(x)}<button class="btn btn-sm btn-accent" data-result="${i}">Send test result</button></div></div>`;
-  }
-
-  // Rows of a game with several title IDs (regions, companion apps) get a heading per ID.
-  function byVersion(g, rows, row) {
-    if (g.versions.length < 2) return rows.map(row).join("");
-    return g.versions.map((v) => {
-      const mine = rows.map((x, i) => [x, i]).filter(([x]) => x.pid === v.id);
-      if (!mine.length) return "";
-      return `<div class="ver-head"><b>${esc(v.id)}</b>${v.region ? `<span>${esc(v.region)}</span>` : ""}${v.title ? `<span class="ver-title">${esc(v.title)}</span>` : ""}</div>` + mine.map(([x, i]) => row(x, i)).join("");
+  function downloadsHTML(g) {
+    const order = ["FW 4.xx", "FW 4.xx standalone", "FW 5.xx+", "PS5 Pro 9.xx+"];
+    const groups = {};
+    g.builds.forEach((b) => (groups[b.tier] = groups[b.tier] || []).push(b));
+    const tiers = Object.keys(groups).sort((a, b) => (order.indexOf(a) + 1 || 9) - (order.indexOf(b) + 1 || 9));
+    return tiers.map((t) => {
+      const k = tierKey(t);
+      const name = TIERS[k].name + (isStandalone(t) ? " · standalone" : "");
+      return `<div class="dl-group" id="dl-${k}${isStandalone(t) ? "-sa" : ""}">
+        <div class="dl-head">${fwBadge(k)}<div class="dl-head-text"><b>${esc(name)} build${groups[t].length > 1 ? "s" : ""}</b>
+          <span>${esc(TIERS[k].target)} · ${esc(hardware(k, g))}</span></div>
+          <span class="status" title="A released backport build. The tier says which firmware it targets; see Test reports for confirmed results.">Released</span></div>
+        ${groups[t].map((x) => downloadRow(x, g, "build")).join("")}</div>`;
     }).join("");
   }
-  const gameOf = (id) => state.games.find((x) => x.id === id) || state.games.find((x) => x.versions.some((v) => v.id === id));
-
-  let current = null;
-  function showGame(id) {
-    const g = gameOf(id);
-    if (!g) return;
-    id = g.id;
-    current = g;
-    $$("#modal .more").forEach((b) => b.remove());
+  function compatHTML(g) {
+    const reports = g._items.flatMap((x) => x.tested || []);
+    return `<dl class="compat">
+      <div class="compat-row"><dt>Backport targets</dt><dd>${g.tiers.length ? g.tiers.map((k) => fwBadge(k)).join("") : `<span class="soft">No release build yet</span>`}</dd></div>
+      <div class="compat-row"><dt>Hardware</dt><dd><span class="soft">${g.tiers.length ? esc(g.hasPro ? (g.tiers.length > 1 ? "PS5, and PS5 Pro with the PRO 9.xx+ build" : "PS5 Pro") : "PS5 and PS5 Pro") : "—"}</span></dd></div>
+      <div class="compat-row"><dt>Test reports</dt><dd>${reports.length ? reports.map((r) => `<span class="badge plain">${esc([r.fw, r.console].filter(Boolean).join(" · "))}${r.result ? " — " + esc(r.result) : ""}</span>`).join("") : `<span class="soft">None recorded yet</span>`}</dd></div>
+      ${g.tests.length ? `<div class="compat-row"><dt>Experimental</dt><dd><span class="soft">${plural(g.tests.length, "test build")} waiting for results</span></dd></div>` : ""}
+    </dl>`;
+  }
+  VIEWS.game = (r) => {
+    const g = gameOf(r.id);
+    if (!g) return VIEWS.notfound(r);
+    if (g.id !== r.id && !g.versions.some((v) => v.id === r.id)) return VIEWS.notfound(r);
+    setTitle(g.title);
     const d = g.details;
-    $("#m-hero").innerHTML = g.bg ? `<img src="covers/${esc(g.id)}_bg.webp" alt="">` : "";
-    $("#m-cover").innerHTML = coverHTML(g).replace('loading="lazy"', 'loading="eager"');
-    $("#m-title").textContent = g.title;
-    $("#m-native").textContent = g.native || "";
-    $("#m-native").hidden = !g.native;
-    const tags = [["ID", g.id], ["Region", g.region], ["Versions", g.versions.length > 1 ? String(g.versions.length) : ""], ["Publisher", d.publisher || g.publisher], ["Version", g._version], ["Total", size(g._size)]];
-    $("#m-tags").innerHTML = tags.filter(([, v]) => v).map(([k, v]) => `<span class="tag">${k} <b>${esc(v)}</b></span>`).join("");
+    const related = (() => {
+      const pool = state.games.filter((x) => x !== g && x.builds.length);
+      const same = pool.filter((x) => x.genres.some((y) => g.genres.includes(y)))
+        .sort((a, b) => b.genres.filter((y) => g.genres.includes(y)).length - a.genres.filter((y) => g.genres.includes(y)).length || (b.details.rating || 0) - (a.details.rating || 0));
+      return (same.length >= 4 ? same : [...same, ...pool.sort((a, b) => b._newest.localeCompare(a._newest))]).filter((x, i, a) => a.indexOf(x) === i).slice(0, 6);
+    })();
+    const shots = (d.screenshots || []).filter(safeUrl);
+    const facts = [
+      ["Title ID", g.versions.map((v) => v.id).join(", ")], ["Region", g.versions.length > 1 ? [...new Set(g.versions.map((v) => v.region).filter(Boolean))].join(", ") : g.region],
+      ["Publisher", d.publisher || g.publisher], ["Game version", g._version], ["Released", d.release],
+      ["Builds", g.builds.length ? String(g.builds.length) : ""], ["DLC packs", g.dlc.length ? String(g.dlc.length) : ""],
+      ["Total size", size(g._size)], ["Last added", g._newest.slice(0, 10)],
+    ].filter(([, v]) => v && v !== "—");
+    const hl = [["Main story", d.hltb_main], ["Main + extras", d.hltb_plus], ["Completionist", d.hltb_100]];
+    const sources = [];
+    if (safeUrl(d.store_url)) sources.push(`<a href="${esc(d.store_url)}" target="_blank" rel="noopener noreferrer">PlayStation Store ${icon("ext")}</a>`);
+    if (d.hltb_id) sources.push(`<a href="https://howlongtobeat.com/game/${encodeURIComponent(d.hltb_id)}" target="_blank" rel="noopener noreferrer">HowLongToBeat ${icon("ext")}</a>`);
 
-    const facts = [];
-    if (d.rating) facts.push(`<span class="stars" title="PlayStation Store rating">★ ${d.rating.toFixed(2)}</span><span>${Number(d.rating_count || 0).toLocaleString()} ratings</span>`);
-    if (d.age_rating) facts.push(`<span class="age">${safeUrl(d.age_rating_img) ? `<img src="${esc(d.age_rating_img)}" alt="" loading="lazy">` : ""}${esc(d.age_rating)}${d.age_descriptors ? ` · ${esc(d.age_descriptors.join(", "))}` : ""}</span>`);
-    if (d.release) facts.push(`<span>Released ${esc(d.release)}</span>`);
-    (d.genres || []).forEach((x) => facts.push(`<span class="genre">${esc(x)}</span>`));
-    $("#m-facts").innerHTML = facts.join("");
+    $("#view").innerHTML = `
+      <section class="g-hero">
+        <div class="g-hero-art">${g.bg ? `<img src="covers/${esc(g.id)}_bg.webp" alt="">` : ""}</div>
+        <div class="g-hero-inner">
+          <div class="g-cover">${coverImg(g, true)}</div>
+          <div class="g-head">
+            <nav class="crumbs" aria-label="Breadcrumb"><a href="#/library">Library</a>${icon("chev-r")}<span>${esc(g.title)}</span></nav>
+            <h1 class="g-title">${esc(g.title)}</h1>
+            ${g.native ? `<div class="g-native">${esc(g.native)}</div>` : ""}
+            <div class="g-meta">
+              <span class="mono">${esc(g.id)}${g.versions.length > 1 ? ` +${g.versions.length - 1}` : ""}</span>
+              ${g.region ? `<span class="sep"></span><span>${esc(g.region)}</span>` : ""}
+              ${d.publisher || g.publisher ? `<span class="sep"></span><span>${esc(d.publisher || g.publisher)}</span>` : ""}
+              ${d.rating ? `<span class="sep"></span>${ratingHTML(d)}<span style="color:var(--muted)">${Number(d.rating_count || 0).toLocaleString()} ratings</span>` : ""}
+              ${d.age_rating ? `<span class="sep"></span><span class="age">${safeUrl(d.age_rating_img) ? `<img src="${esc(d.age_rating_img)}" alt="">` : ""}${esc(d.age_rating)}</span>` : ""}
+            </div>
+            <div class="hero-badges">${gameBadges(g, "plain")}${g._version ? `<span class="badge plain">v${esc(g._version)}</span>` : ""}</div>
+            ${g.genres.length ? `<div class="genres">${g.genres.map((x) => `<a class="genre" href="#/library?genre=${encodeURIComponent(x)}">${esc(x)}</a>`).join("")}</div>` : ""}
+            <div class="g-actions">
+              ${g.builds.length ? `<a class="btn btn-primary btn-lg" href="#downloads" data-jump="downloads">${icon("download")}Downloads</a>` : ""}
+              ${g.dlc.length ? `<a class="btn btn-lg" href="#dlc" data-jump="dlc">${icon("dlc")}DLC</a>` : ""}
+              ${g.tests.length ? `<a class="btn btn-lg" href="#testing" data-jump="testing">${icon("flask")}Test builds</a>` : ""}
+              <button class="btn btn-lg btn-ghost" data-report>${icon("flag")}Report an issue</button>
+              <button class="btn btn-lg btn-ghost" data-copylink>${icon("copy")}Copy link</button>
+            </div>
+          </div>
+        </div>
+      </section>
 
-    const h = [["Main story", d.hltb_main], ["Main + extras", d.hltb_plus], ["Completionist", d.hltb_100]];
-    $("#m-hltb").innerHTML = h.some(([, v]) => v)
-      ? h.map(([k, v]) => `<div class="hltb-cell"><b>${v ? v + " h" : "—"}</b><span>${k}</span></div>`).join("") : "";
+      <div class="g-body">
+        <div class="g-main">
+          ${d.description || hl.some(([, v]) => v) ? `<section class="g-section"><h2>About this game</h2>
+            ${d.description ? `<p class="desc clamp" id="desc">${esc(d.description)}</p>${d.description.length > 420 ? `<button class="text-link read-more" data-more>Read more</button>` : ""}` : ""}
+            ${hl.some(([, v]) => v) ? `<div class="hltb">${hl.map(([k, v]) => `<div><b>${v ? v + " h" : "—"}</b><span>${k}</span></div>`).join("")}</div>` : ""}
+          </section>` : ""}
 
-    $("#m-trailer-wrap").innerHTML = safeUrl(d.trailer)
-      ? `<video controls preload="none" playsinline ${g.bg ? `poster="covers/${esc(g.id)}_bg.webp"` : ""}><source src="${esc(d.trailer)}" type="video/mp4"></video>` : "";
+          ${g.builds.length ? `<section class="g-section" id="downloads"><h2>Downloads <span class="count">${plural(g.builds.length, "build")}</span></h2>
+            ${downloadsHTML(g)}
+            <p class="notice" style="margin-top:12px">${icon("info")}<span>Each download opens its <b>LinkVault</b> page, where you pick VikingFile or another mirror. Check the SHA-256 after downloading.</span></p>
+          </section>` : ""}
 
-    const desc = $("#m-desc");
-    desc.textContent = d.description || "";
-    desc.classList.add("clamp");
-    if (d.description && d.description.length > 320) {
-      const more = document.createElement("button"); more.className = "more"; more.textContent = "Read more";
-      more.onclick = () => { desc.classList.remove("clamp"); more.remove(); };
-      desc.after(more);
+          ${safeUrl(d.trailer) || shots.length ? `<section class="g-section"><h2>Trailer and screenshots</h2><div class="media">
+            ${safeUrl(d.trailer) ? `<div class="trailer"><video controls preload="none" playsinline ${g.bg ? `poster="covers/${esc(g.id)}_bg.webp"` : ""}><source src="${esc(d.trailer)}" type="video/mp4"></video></div>` : ""}
+            ${shots.length ? `<div class="shots">${shots.map((u, i) => `<button class="shot" data-shot="${i}" aria-label="Open screenshot ${i + 1}"><img src="${esc(u)}?w=480" alt="" loading="lazy"></button>`).join("")}</div>` : ""}
+          </div></section>` : ""}
+
+          ${g.dlc.length ? `<section class="g-section" id="dlc"><h2>DLC <span class="count">${plural(g.dlc.length, "pack")}</span></h2>
+            <div class="dl-group"><div class="dl-head"><span class="badge dlc">DLC</span><div class="dl-head-text"><b>DLC packs</b><span>Each pack is for the game version it lists; its contents line says what is inside.</span></div></div>
+            ${g.dlc.map((x) => downloadRow(x, g, "dlc")).join("")}</div>
+          </section>` : ""}
+
+          ${g.tests.length ? `<section class="g-section" id="testing"><h2>Test builds <span class="count">${plural(g.tests.length, "build")}</span></h2>
+            <p class="notice warn" style="margin-bottom:12px">${icon("flask")}<span><b>Experimental, not confirmed yet.</b> Try one and press <b>Send test result</b>: say whether it worked, plus your console and firmware.</span></p>
+            <div class="dl-group">${g.tests.map((x, i) => `<div class="dl-head" style="border-top:${i ? "1px solid var(--line)" : "0"}">
+              <span class="badge ${/pro/i.test(x.target) ? "pro" : "test"}">${/pro/i.test(x.target) ? "PRO TEST" : "TEST"}</span>
+              <div class="dl-head-text"><b>${esc(x.target || "Test build")}</b><span>Made for testing; not a confirmed release</span></div>
+              <span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>${downloadRow(x, g, "test", i)}`).join("")}</div>
+          </section>` : ""}
+
+          ${g.versions.length > 1 ? `<section class="g-section"><h2>Title IDs in this entry</h2>
+            <div class="dl-group">${g.versions.map((v) => `<div class="dl-row"><div><div class="dl-file mono">${esc(v.id)}</div><div class="dl-meta"><span>${esc(v.region || "")}</span>${v.title ? `<span>${esc(v.title)}</span>` : ""}
+              <span>${plural(g._items.filter((x) => x.pid === v.id).length, "file")}</span></div></div></div>`).join("")}</div>
+          </section>` : ""}
+        </div>
+
+        <aside class="g-side">
+          <div class="panel side-panel"><h3>At a glance</h3><dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
+          <div class="panel side-panel"><h3>Compatibility</h3>${compatHTML(g)}</div>
+          ${sources.length ? `<div class="panel side-panel"><h3>Details from</h3><div class="side-links">${sources.join("")}</div></div>` : ""}
+        </aside>
+      </div>
+
+      ${related.length ? `<section class="section">${sectionHead("More like this")}<div class="row">${related.map((x) => cardHTML(x)).join("")}</div></section>` : ""}`;
+    state.shots = shots;
+    state.page = g;
+  };
+
+  // ---------- DLC + testing pages ----------
+  VIEWS.dlc = () => {
+    setTitle("DLC");
+    const rows = state.games.flatMap((g) => g.dlc.map((x) => ({ g, x }))).sort((a, b) => when(b.x).localeCompare(when(a.x)));
+    $("#view").innerHTML = `<div class="page-head"><div><h1>DLC</h1><p class="page-sub">DLC packs for backported games. Each pack is made for the game version it lists and belongs to its base game's page.</p></div></div>
+      ${rows.length ? `<div class="stack">${rows.map(({ g, x }) => `<article class="panel item-card">
+        <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
+        <div class="item-body"><div class="hero-badges"><span class="badge dlc">DLC</span>${g.tiers.length ? `<span class="badge-note">Base game builds</span>${g.tiers.map((k) => fwBadge(k)).join("")}` : ""}</div>
+          <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
+          <div class="item-sub"><span class="mono">${esc(x.pid || g.id)}</span>${x.version ? `<span>For game version ${esc(x.version)}</span>` : ""}${x.contents ? `<span>${esc(x.contents)}</span>` : ""}<span>${size(x.size)}</span>${x.added ? `<span>Added ${esc(x.added)}</span>` : ""}</div>
+          <div class="item-sub"><span>${esc(x.file)}</span></div></div>
+        <div class="item-actions">${linked(x) ? `<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}LinkVault</a>` : `<span class="not-up">Link coming soon</span>`}
+          <a class="btn btn-sm" href="#/game/${esc(g.id)}">Game page</a></div></article>`).join("")}</div>`
+        : emptyHTML("dlc", "No DLC packs yet")}`;
+  };
+  VIEWS.testing = () => {
+    setTitle("Testing");
+    const rows = state.games.flatMap((g) => g.tests.map((x, i) => ({ g, x, i }))).sort((a, b) => when(b.x).localeCompare(when(a.x)));
+    $("#view").innerHTML = `<div class="page-head"><div><h1>Testing</h1><p class="page-sub">Builds that are not confirmed yet, for example PS5 Pro fixes that need a Pro to try.</p></div></div>
+      <p class="notice warn" style="margin-bottom:16px">${icon("flask")}<span><b>Help test new fixes.</b> Download a build, try it, and press <b>Send test result</b>. Say whether it worked, plus your console and firmware. Nothing here is marked as working until a result comes back.</span></p>
+      ${rows.length ? `<div class="stack">${rows.map(({ g, x, i }) => `<article class="panel item-card">
+        <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
+        <div class="item-body"><div class="hero-badges"><span class="badge ${/pro/i.test(x.target) ? "pro" : "test"}">${/pro/i.test(x.target) ? "PRO TEST" : "TEST"}</span><span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
+          <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
+          <div class="item-sub"><span class="mono">${esc(x.pid || g.id)}</span>${x.target ? `<span>For ${esc(x.target)}</span>` : ""}${x.version ? `<span>Version ${esc(x.version)}</span>` : ""}<span>${size(x.size)}</span>${x.added ? `<span>Added ${esc(x.added)}</span>` : ""}</div>
+          ${x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : `<div class="item-sub"><span>${esc(x.file)}</span></div>`}</div>
+        <div class="item-actions">${linked(x) ? `<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}LinkVault</a>` : `<span class="not-up">Link coming soon</span>`}
+          <button class="btn btn-sm" data-test-result="${esc(g.id)}:${i}">Send test result</button></div></article>`).join("")}</div>`
+        : emptyHTML("flask", "No test builds right now", `New fixes that need testing, like PS5 Pro builds, show up here. Follow on <a href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> to hear when one goes up.`)}`;
+  };
+
+  // ---------- tools ----------
+  const TOOL_COLORS = { "Backporting": "#2357c6", "Images & packages": "#0f7a6a", "Libraries": "#6b47c2", "Payloads": "#9a5a12" };
+  const TOOL_ICONS = { "Backporting": "chip", "Images & packages": "dlc", "Libraries": "library", "Payloads": "download" };
+  // Tools without a screenshot get a plain tile: an icon for what the tool does, on its own colour.
+  const TOOL_TILES = { "date-time-sync": ["clock", "#127a8a"], "gta6-save-transfer": ["copy", "#8a3b7a"] };
+  const toolMono = (p) => {
+    const [ic, c] = TOOL_TILES[p.slug] || [TOOL_ICONS[p.category] || "tools", TOOL_COLORS[p.category] || "var(--accent)"];
+    return `<div class="tool-mono" style="--tool-c:${c}"><span>${icon(ic)}</span></div>`;
+  };
+  function toolCard(p) {
+    return `<a class="panel tool-card" href="#/tools/${esc(p.slug)}">
+      <div class="tool-art">${safeUrl(p.image) ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : toolMono(p)}</div>
+      <div class="tool-body">
+        <div class="tool-top"><span class="eyebrow" style="font-size:11px">${esc(p.category)}</span>${p.version ? `<span class="version">${esc(p.version)}</span>` : ""}</div>
+        <h3>${esc(p.name)}</h3>
+        <p>${esc(p.description)}</p>
+        <div class="tool-foot">${(p.platforms || []).map((x) => `<span class="tag">${esc(x)}</span>`).join("")}${p.repo ? "" : `<span class="tag">Private</span>`}</div>
+      </div></a>`;
+  }
+  VIEWS.tools = (r) => {
+    if (r.id) return toolPage(r.id);
+    setTitle("Tools");
+    const cats = [...new Set(state.projects.map((p) => p.category))];
+    $("#view").innerHTML = `<div class="page-head"><div><h1>Tools and projects</h1><p class="page-sub">Released software for backporting, building game images and PS5 payloads. Versions and release notes come from each project's GitHub releases.</p></div></div>
+      ${state.projects.length ? (state.projects.length > 6 ? cats.map((c) => `<section class="section">${sectionHead(esc(c))}<div class="tool-grid">${state.projects.filter((p) => p.category === c).map(toolCard).join("")}</div></section>`).join("")
+        : `<div class="tool-grid">${state.projects.map(toolCard).join("")}</div>`)
+        : emptyHTML("tools", "No projects listed yet", "Run tools/fetch_projects.py, then rebuild the site.")}`;
+  };
+  function toolPage(slug) {
+    const p = state.projects.find((x) => x.slug === slug);
+    if (!p) return VIEWS.notfound();
+    setTitle(p.name);
+    const latest = p.releases[0];
+    const facts = [["Version", p.version], ["Released", p.released], ["Status", p.status], ["Platforms", (p.platforms || []).join(", ")],
+      ["Licence", p.licence && p.licence !== "NOASSERTION" ? p.licence : ""], ["Last update", p.updated], ["Releases", p.releases.length ? String(p.releases.length) : ""]].filter(([, v]) => v);
+    const shots = (p.screenshots || []).filter(safeUrl);
+    $("#view").innerHTML = `
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="#/tools">Tools</a>${icon("chev-r")}<span>${esc(p.name)}</span></nav>
+      <section class="panel t-head">
+        <div class="t-logo">${toolMono(p)}</div>
+        <div style="min-width:0">
+          <span class="eyebrow">${esc(p.category)}</span>
+          <h1>${esc(p.name)}</h1>
+          <p class="page-sub">${esc(p.description)}</p>
+          <div class="t-meta">${p.version ? `<span class="badge plain">${esc(p.version)}</span>` : ""}${p.status ? `<span>${esc(p.status)}</span>` : ""}${p.released ? `<span>Released ${esc(p.released)}</span>` : ""}${(p.platforms || []).map((x) => `<span class="tag">${esc(x)}</span>`).join("")}</div>
+          <div class="t-actions">
+            ${latest && safeUrl(latest.url) ? `<a class="btn btn-primary" href="${esc(latest.url)}" target="_blank" rel="noopener noreferrer">${icon("download")}Download ${esc(p.version)}</a>` : ""}
+            ${safeUrl(p.url) ? `<a class="btn" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${icon("github")}GitHub</a>` : ""}
+            ${safeUrl(p.docs) ? `<a class="btn" href="${esc(p.docs)}" target="_blank" rel="noopener noreferrer">${icon("book")}Documentation</a>` : ""}
+            ${safeUrl(p.issues) ? `<a class="btn btn-ghost" href="${esc(p.issues)}" target="_blank" rel="noopener noreferrer">${icon("flag")}Report an issue</a>` : ""}
+          </div>
+        </div>
+      </section>
+      ${p.repo ? "" : `<p class="notice" style="margin-top:14px">${icon("info")}<span><b>Private project.</b> This tool is not publicly released yet, so there is no download or repository link.</span></p>`}
+      <div class="g-body">
+        <div class="g-main">
+          ${p.intro && p.intro !== p.description ? `<section class="g-section"><h2>Overview</h2><div class="md">${md(p.intro)}</div></section>` : ""}
+          ${shots.length ? `<section class="g-section"><h2>Screenshots</h2><div class="shots${shots.length <= 2 ? " shots-big" : ""}">${shots.map((u, i) => `<button class="shot" data-shot="${i}" aria-label="Open screenshot ${i + 1}"><img src="${esc(u)}" alt="" loading="lazy"></button>`).join("")}</div></section>` : ""}
+          ${p.features_md ? `<section class="g-section"><h2>Features</h2><div class="md">${md(p.features_md)}</div></section>` : ""}
+          ${p.requirements_md ? `<section class="g-section"><h2>Requirements</h2><div class="md">${md(p.requirements_md)}</div></section>` : ""}
+          ${p.credits_md ? `<section class="g-section"><h2>Credits</h2><div class="md">${md(p.credits_md)}</div></section>` : ""}
+          ${p.downloads.length ? `<section class="g-section"><h2>Downloads <span class="count">${esc(p.version)}</span></h2><div class="panel assets">
+            ${p.downloads.map((a) => `<div class="asset"><span class="asset-name">${esc(a.name)}</span><span class="soft hide-sm">${esc(assetPlatform(a.name))}</span><span class="soft num hide-sm">${size(a.size)}</span>
+              ${safeUrl(a.url) ? `<a class="btn btn-sm" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${icon("download")}Download</a>` : ""}</div>`).join("")}</div></section>` : ""}
+          ${p.releases.length ? `<section class="g-section"><h2>Changelog</h2><div class="panel">${p.releases.map((rel, i) => `<div class="release">
+            <div class="release-head"><b>${esc(rel.name)}</b>${rel.prerelease ? `<span class="badge test">PRE-RELEASE</span>` : i === 0 ? `<span class="badge plain">LATEST</span>` : ""}<span style="color:var(--muted);font-size:13px">${esc(rel.date)}</span>
+              ${safeUrl(rel.url) ? `<a class="text-link" style="margin-left:auto;font-size:13px" href="${esc(rel.url)}" target="_blank" rel="noopener noreferrer">Release page ${icon("ext")}</a>` : ""}</div>
+            ${rel.notes_md ? (i === 0 ? `<div class="md">${md(rel.notes_md)}</div>` : `<details><summary>Show release notes</summary><div class="md">${md(rel.notes_md)}</div></details>`) : `<span style="color:var(--muted);font-size:13px">No release notes.</span>`}
+          </div>`).join("")}</div></section>` : ""}
+        </div>
+        <aside class="g-side">
+          <div class="panel side-panel"><h3>Project</h3><dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
+          ${p.repo ? `<div class="panel side-panel"><h3>Links</h3><div class="side-links">
+            <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Repository ${icon("ext")}</a>
+            ${safeUrl(p.url) ? `<a href="${esc(p.url)}/releases" target="_blank" rel="noopener noreferrer">All releases ${icon("ext")}</a>` : ""}
+            ${safeUrl(p.issues) ? `<a href="${esc(p.issues)}" target="_blank" rel="noopener noreferrer">Issues ${icon("ext")}</a>` : ""}
+            ${safeUrl(p.docs) ? `<a href="${esc(p.docs)}" target="_blank" rel="noopener noreferrer">README ${icon("ext")}</a>` : ""}</div></div>` : ""}
+        </aside>
+      </div>`;
+    state.shots = shots;
+  }
+  function assetPlatform(n) {
+    n = n.toLowerCase();
+    if (/sha256|\.txt$|\.json$|licen/.test(n)) return "Checksums / notices";
+    if (/\.elf$/.test(n)) return "PS5 payload";
+    if (/macos|darwin/.test(n)) return /arm64/.test(n) ? "macOS (Apple silicon)" : "macOS (Intel)";
+    if (/linux|appimage/.test(n)) return "Linux";
+    if (/\.exe$|win/.test(n)) return "Windows";
+    return "";
+  }
+
+  VIEWS.notfound = () => {
+    setTitle("Not found");
+    $("#view").innerHTML = emptyHTML("search", "That page is not in the archive", `<a href="#/">Go to the home page</a> or search above.`);
+  };
+
+  // ---------- markdown (READMEs, release notes): escaped first, a safe subset only ----------
+  function inline(s) {
+    const codes = [];
+    s = esc(s).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
+    s = s.replace(/!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)/g, '<img src="$2" alt="$1" loading="lazy">')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>")
+      .replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,:;!?]|$)/g, "$1<em>$2</em>").replace(/(^|[\s(])_([^_\s][^_]*)_(?=[\s).,:;!?]|$)/g, "$1<em>$2</em>");
+    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+  }
+  function md(src) {
+    const lines = String(src || "").replace(/\r/g, "").split("\n");
+    const out = []; let para = [];
+    const flush = () => { if (para.length) { out.push(`<p>${inline(para.join(" "))}</p>`); para = []; } };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^```/.test(line)) {
+        flush(); const code = [];
+        while (++i < lines.length && !/^```/.test(lines[i])) code.push(lines[i]);
+        out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`); continue;
+      }
+      if (/^\s*\|/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || "")) {
+        flush();
+        const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        const head = cells(line); i++;
+        const rows = [];
+        while (i + 1 < lines.length && /^\s*\|/.test(lines[i + 1])) rows.push(cells(lines[++i]));
+        const hasHead = head.some(Boolean);
+        out.push(`<table>${hasHead ? `<thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`);
+        continue;
+      }
+      let m;
+      if ((m = line.match(/^(#{1,6})\s+(.*)/))) { flush(); const lv = m[1].length <= 2 ? 3 : m[1].length === 3 ? 4 : 5; out.push(`<h${lv}>${inline(m[2])}</h${lv}>`); continue; }
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flush(); out.push("<hr>"); continue; }
+      if (/^\s*>/.test(line)) {
+        flush(); const q = [line.replace(/^\s*>\s?/, "")];
+        while (i + 1 < lines.length && /^\s*>/.test(lines[i + 1])) q.push(lines[++i].replace(/^\s*>\s?/, ""));
+        out.push(`<blockquote>${md(q.join("\n"))}</blockquote>`); continue;
+      }
+      if ((m = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)/))) {
+        flush(); const ordered = /\d/.test(m[1]); const items = [m[2]];
+        while (i + 1 < lines.length) {
+          const n = lines[i + 1];
+          const mm = n.match(/^\s*([-*+]|\d+[.)])\s+(.*)/);
+          if (mm) { items.push(mm[2]); i++; } else if (/^\s{2,}\S/.test(n)) { items[items.length - 1] += " " + n.trim(); i++; } else break;
+        }
+        out.push(`<${ordered ? "ol" : "ul"}>${items.map((x) => `<li>${inline(x)}</li>`).join("")}</${ordered ? "ol" : "ul"}>`); continue;
+      }
+      if (!line.trim()) { flush(); continue; }
+      para.push(line.trim());
     }
-    $("#m-shots").innerHTML = (d.screenshots || []).filter(safeUrl).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer"><img src="${esc(u)}?w=480" alt="" loading="lazy"></a>`).join("");
-    $("#m-notes").textContent = g.notes || "";
-
-    $("#m-tests-wrap").hidden = !g.tests.length;
-    $("#m-tests").innerHTML = byVersion(g, g.tests, testRow);
-    $("#m-builds-wrap").hidden = !g.builds.length;
-    $("#m-builds").innerHTML = byVersion(g, g.builds, (b) => fileRow(b, "build"));
-    $("#m-dlc-wrap").hidden = !g.dlc.length;
-    $("#m-dlc").innerHTML = byVersion(g, g.dlc, (x) => fileRow(x, "dlc"));
-
-    const src = [];
-    if (safeUrl(d.store_url)) src.push(`<a href="${esc(d.store_url)}" target="_blank" rel="noopener noreferrer">PlayStation Store</a>`);
-    if (d.hltb_id) src.push(`<a href="https://howlongtobeat.com/game/${encodeURIComponent(d.hltb_id)}" target="_blank" rel="noopener noreferrer">HowLongToBeat</a>`);
-    $("#m-sources").innerHTML = src.length ? "Details: " + src.join(" · ") : "";
-
-    $("#modal").hidden = false;
-    $(".modal-card").scrollTop = 0;
-    document.body.style.overflow = "hidden";
-    $(".modal-x").focus();
-    if (state.tab === "tests" && g.tests.length) setTimeout(() => $("#m-tests-wrap").scrollIntoView({ block: "start" }), 50);
-    if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+    flush();
+    return out.join("");
   }
-  function closeModal() {
-    $("#modal").hidden = true; document.body.style.overflow = "";
-    $$("#modal video").forEach((v) => v.pause());
-    $$("#modal .more").forEach((b) => b.remove());
-    current = null;
-    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+
+  // ---------- lightbox ----------
+  let lbIndex = 0;
+  function openLightbox(i) {
+    const shots = state.shots || []; if (!shots.length) return;
+    lbIndex = (i + shots.length) % shots.length;
+    $("#lb-img").src = shots[lbIndex];
+    $("#lb-count").textContent = `${lbIndex + 1} / ${shots.length}`;
+    $$(".lb-nav").forEach((b) => (b.hidden = shots.length < 2));
+    $("#lightbox").hidden = false; document.body.style.overflow = "hidden";
+    $(".lb-x").focus();
   }
-  function routeFromHash() {
-    const id = decodeURIComponent(location.hash.slice(1));
-    if (/^PPSA\d{5}$/i.test(id)) showGame(id.toUpperCase());
-  }
+  function closeLightbox() { $("#lightbox").hidden = true; $("#lb-img").removeAttribute("src"); document.body.style.overflow = ""; }
 
   // ---------- message forms ----------
   const CONSOLES = { pick: ["PS5", "PS5 Pro"] };
   const HINTS = { fw: "e.g. 4.03", id: "e.g. PPSA01234", version: "e.g. 01.002.000", game: "" };
   const FORMS = {
     request: {
-      title: "Request a backport",
-      sub: "Tell me which game you want backported. Fill in what you know.",
+      title: "Request a backport", sub: "Tell me which game you want backported. Fill in what you know.",
       fields: [["game", "Game name", "text", true, "full"], ["id", "Title ID (PPSA…)", "text"], ["version", "Game version", "text"],
         ["fw", "Your firmware", "text"], ["console", "Your console", CONSOLES], ["notes", "Anything else", "area", false, "full"]],
       head: "BACKPORT REQUEST",
     },
     report: {
-      title: "Report an issue",
-      sub: "Something not working? Tell me what happened and on which console.",
+      title: "Report an issue", sub: "Something not working? Tell me what happened and on which console.",
       fields: [["game", "Game", "text", true, "full"], ["build", "Which build", "builds", false, "full"], ["fw", "Your firmware", "text"],
         ["console", "Your console", CONSOLES], ["what", "What happened", "area", true, "full"]],
       head: "ISSUE REPORT",
     },
     result: {
-      title: "Send a test result",
-      sub: "Thanks for testing! Tell me how it went.",
+      title: "Send a test result", sub: "Thanks for testing! Tell me how it went.",
       fields: [["game", "Game", "text", true, "full"], ["build", "Test build", "text", true, "full"],
         ["result", "Result", { pick: ["Works", "Partly works", "Does not work"] }, true, "full"], ["console", "Your console", CONSOLES],
         ["fw", "Your firmware", "text", true], ["notes", "Details (what you tried, where it failed)", "area", false, "full"]],
@@ -343,8 +770,9 @@
     },
   };
   let formType = "request";
+  let lastFocus = null;
   function openForm(type, preset = {}) {
-    formType = type;
+    formType = type; lastFocus = document.activeElement;
     const f = FORMS[type];
     $("#f-title").textContent = f.title; $("#f-sub").textContent = f.sub; $("#f-out").hidden = true;
     const g = preset.game ? state.games.find((x) => x.title === preset.game) : null;
@@ -353,14 +781,11 @@
       let input;
       if (kind === "area") input = `<textarea name="${name}" ${r}></textarea>`;
       else if (kind && kind.pick) {
-        // A row of buttons: one tap, nothing to open.
         input = `<span class="pick" role="radiogroup">${kind.pick.map((o, i) =>
           `<input type="radio" name="${name}" id="f-${name}-${i}" value="${esc(o)}" ${r && !i ? "required" : ""}><label for="f-${name}-${i}">${esc(o)}</label>`).join("")}</span>`;
-        return `<div class="field ${cls || ""}"><span class="f-label">${esc(label)}${req ? " *" : ""}</span>${input}</div>`;
-      }
-      else if (Array.isArray(kind)) input = `<select name="${name}" ${r}><option value="">Choose…</option>${kind.map((o) => `<option>${esc(o)}</option>`).join("")}</select>`;
-      else if (kind === "builds") {
-        const files = g ? [...g.builds, ...g.dlc, ...g.tests].map((x) => x.file) : [];
+        return `<div class="field ${cls || ""}"><span>${esc(label)}${req ? " *" : ""}</span>${input}</div>`;
+      } else if (kind === "builds") {
+        const files = g ? g._items.map((x) => x.file) : [];
         input = files.length ? `<select name="${name}"><option value="">Not sure</option>${files.map((o) => `<option>${esc(o)}</option>`).join("")}</select>` : `<input name="${name}" type="text">`;
       } else input = `<input name="${name}" type="text" ${r} placeholder="${esc(HINTS[name] || "")}">`;
       return `<label class="${cls || ""}">${esc(label)}${req ? " *" : ""}${input}</label>`;
@@ -370,12 +795,11 @@
       if (radio) { radio.checked = true; continue; }
       const el = $(`#f-fields [name="${k}"]`); if (el && el.type !== "radio") el.value = v;
     }
-    $("#form-modal").hidden = false;
-    document.body.style.overflow = "hidden";
+    $("#form-modal").hidden = false; document.body.style.overflow = "hidden";
     const first = $$("#f-fields input:not([type=radio]), #f-fields select, #f-fields textarea").find((el) => !el.value);
     (first || $("#f-fields input"))?.focus();
   }
-  function closeForm() { $("#form-modal").hidden = true; if ($("#modal").hidden) document.body.style.overflow = ""; }
+  function closeForm() { $("#form-modal").hidden = true; document.body.style.overflow = ""; lastFocus?.focus?.(); }
   function composeMessage() {
     const f = FORMS[formType];
     const lines = [`[${f.head}]`];
@@ -386,43 +810,72 @@
     }
     return lines.join("\n");
   }
+  function testResultForm(g, t) {
+    openForm("result", { game: g.title, build: t.label && t.label !== "backport files" ? `${t.label} (${t.file})` : t.file, console: /pro/i.test(t.target) ? "PS5 Pro" : "" });
+  }
+
+  // ---------- drawer (tablet / phone) ----------
+  function openDrawer() { $("#sidebar").classList.add("open"); $("#scrim").hidden = false; $("#menu-btn").setAttribute("aria-expanded", "true"); }
+  function closeDrawer() { $("#sidebar").classList.remove("open"); $("#scrim").hidden = true; $("#menu-btn").setAttribute("aria-expanded", "false"); }
 
   // ---------- events ----------
   let wired = false;
   function wire() {
     if (wired) return; wired = true;
-    $("#q").addEventListener("input", (e) => { state.q = e.target.value; render(); });
-    $("#sort").addEventListener("change", (e) => { state.sort = e.target.value; render(); });
-    $("#links-filter").addEventListener("change", (e) => { state.links = e.target.value; render(); });
-    $$("#fw-chips .chip").forEach((c) => c.addEventListener("click", () => {
-      state.fw = c.dataset.fw; $$("#fw-chips .chip").forEach((x) => x.classList.toggle("on", x === c)); render();
-    }));
-    $$(".tab").forEach((t) => t.addEventListener("click", () => { state.tab = t.dataset.tab; render(); }));
-    const openFrom = (e) => { const el = e.target.closest("[data-id]"); if (el) showGame(el.dataset.id); };
-    $("#grid").addEventListener("click", openFrom);
-    $("#recent").addEventListener("click", openFrom);
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && e.target.matches?.(".card,.wide")) showGame(e.target.dataset.id);
-      if (e.key === "Escape") { if (!$("#form-modal").hidden) closeForm(); else if (!$("#modal").hidden) closeModal(); }
-      const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
-      if (!$("#form-modal").hidden) return;
-      if ((e.key === "/" && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")) {
-        e.preventDefault(); if (!$("#modal").hidden) closeModal(); $("#q").focus(); $("#q").select();
-      }
+    window.addEventListener("hashchange", () => {
+      if (/^#PPSA\d{5}$/i.test(location.hash)) { history.replaceState(null, "", "#/game/" + location.hash.slice(1).toUpperCase()); }
+      route();
     });
-    $$("[data-close]").forEach((el) => el.addEventListener("click", closeModal));
+    let st;
+    window.addEventListener("scroll", () => { clearTimeout(st); st = setTimeout(() => scrollMem.set(location.hash, window.scrollY), 80); }, { passive: true });
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest("a[href^='#/']");
+      if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { scrollMem.set(location.hash, window.scrollY); clickNav = true; if (a.getAttribute("href") === location.hash) route(); }
+    }, true);
+
+    // search: typing anywhere opens the library with the query
+    const q = $("#q");
+    q.addEventListener("input", () => {
+      const v = q.value;
+      if (["library", "recent", "top"].includes(current.name)) setParams((p) => p.set("q", v));
+      else { clickNav = true; location.hash = "#/library" + (v ? "?q=" + encodeURIComponent(v) : ""); }
+    });
+    q.addEventListener("keydown", (e) => { if (e.key === "Escape") { q.value = ""; q.dispatchEvent(new Event("input")); q.blur(); } });
+
+    // view interactions (delegated: views are re-rendered)
+    const view = $("#view");
+    view.addEventListener("click", (e) => {
+      const t = e.target;
+      const set = t.closest("[data-set]");
+      if (set) { const [k, v] = set.dataset.set.split("="); setParams((p) => p.set(k, v)); return; }
+      const vw = t.closest("[data-view]");
+      if (vw) { localStorage.setItem(VIEW_STORE, vw.dataset.view); setParams((p) => p.set("view", vw.dataset.view)); return; }
+      const clr = t.closest("[data-clear]");
+      if (clr) { e.preventDefault(); const k = clr.dataset.clear; setParams((p) => { if (k === "all") ["q", "fw", "genre", "type", "links"].forEach((x) => p.delete(x)); else p.delete(k); }); if (k === "q" || k === "all") $("#q").value = ""; return; }
+      const sha = t.closest(".copy-sha");
+      if (sha) { e.preventDefault(); copy(sha.dataset.sha).then(() => toast("SHA-256 copied")); return; }
+      const jump = t.closest("[data-jump]");
+      if (jump) { e.preventDefault(); const el = $("#" + jump.dataset.jump); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: "smooth" }); return; }
+      if (t.closest("[data-more]")) { $("#desc")?.classList.remove("clamp"); t.closest("[data-more]").remove(); return; }
+      if (t.closest("[data-report]") && state.page) { openForm("report", { game: state.page.title }); return; }
+      if (t.closest("[data-copylink]") && state.page) { copy(location.href.split("#")[0] + "#/game/" + state.page.id).then(() => toast("Link copied")); return; }
+      const shot = t.closest("[data-shot]");
+      if (shot) { openLightbox(+shot.dataset.shot); return; }
+      const res = t.closest("[data-result]");
+      if (res && state.page) { testResultForm(state.page, state.page.tests[+res.dataset.result]); return; }
+      const tr = t.closest("[data-test-result]");
+      if (tr) { const [id, i] = tr.dataset.testResult.split(":"); const g = gameOf(id); if (g) testResultForm(g, g.tests[+i]); }
+    });
+    view.addEventListener("change", (e) => {
+      const s = e.target.closest("[data-param]");
+      if (s) setParams((p) => p.set(s.dataset.param, s.value));
+    });
+
+    // shell
+    $("#menu-btn").addEventListener("click", () => ($("#sidebar").classList.contains("open") ? closeDrawer() : openDrawer()));
+    $("#scrim").addEventListener("click", closeDrawer);
+    $$("[data-form]").forEach((b) => b.addEventListener("click", () => { closeDrawer(); openForm(b.dataset.form); }));
     $$("[data-fclose]").forEach((el) => el.addEventListener("click", closeForm));
-    $("#modal").addEventListener("click", (e) => {
-      const a = e.target.closest(".copy-sha");
-      if (a) { e.preventDefault(); copy(a.dataset.sha).then(() => toast("SHA-256 copied")); return; }
-      const r = e.target.closest("[data-result]");
-      if (r && current) {
-        const t = current.tests[+r.dataset.result];
-        openForm("result", { game: current.title, build: t.label || t.file, console: /pro/i.test(t.target) ? "PS5 Pro" : "" });
-      }
-    });
-    $("#m-report").addEventListener("click", () => current && openForm("report", { game: current.title }));
-    $$("[data-form]").forEach((b) => b.addEventListener("click", () => openForm(b.dataset.form)));
     let sendVia = "tg";
     $$("[data-send]").forEach((b) => b.addEventListener("click", () => (sendVia = b.dataset.send)));
     $("#msg-form").addEventListener("submit", async (e) => {
@@ -433,14 +886,29 @@
       if (sendVia === "tg") { window.open(TELEGRAM, "_blank", "noopener"); toast("Copied. Paste it in the Telegram chat."); }
       else toast(`Copied. Send it to ${DISCORD} on Discord.`, 4000);
     });
-    const discord = (e) => { e.preventDefault(); copy(DISCORD).then(() => toast(`Discord username copied: ${DISCORD}`)); };
-    $("#discord-btn").addEventListener("click", discord);
-    $("#discord-foot").addEventListener("click", discord);
+    $$("[data-discord]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); copy(DISCORD).then(() => toast(`Discord username copied: ${DISCORD}`)); }));
     $("#random-btn").addEventListener("click", () => {
-      const list = visible(); if (list.length) showGame(list[Math.floor(Math.random() * list.length)].id);
+      const list = state.games.filter((g) => g.builds.length);
+      clickNav = true; location.hash = "#/game/" + list[Math.floor(Math.random() * list.length)].id;
     });
     $("#lock-btn").addEventListener("click", () => { localStorage.removeItem(KEY_STORE); location.hash = ""; location.reload(); });
-    window.addEventListener("hashchange", () => { if (location.hash) routeFromHash(); else if (!$("#modal").hidden) closeModal(); });
+    $("[data-lbclose]").addEventListener("click", closeLightbox);
+    $("#lightbox").addEventListener("click", (e) => {
+      const n = e.target.closest("[data-lb]"); if (n) { openLightbox(lbIndex + +n.dataset.lb); return; }
+      if (e.target.id === "lightbox") closeLightbox();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!$("#lightbox").hidden) {
+        if (e.key === "Escape") closeLightbox();
+        if (e.key === "ArrowRight") openLightbox(lbIndex + 1);
+        if (e.key === "ArrowLeft") openLightbox(lbIndex - 1);
+        return;
+      }
+      if (e.key === "Escape") { if (!$("#form-modal").hidden) closeForm(); else closeDrawer(); return; }
+      if (!$("#form-modal").hidden) return;
+      const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
+      if ((e.key === "/" && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")) { e.preventDefault(); q.focus(); q.select(); }
+    });
   }
 
   boot();

@@ -22,10 +22,10 @@ from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_confi
                             load_json, save_json)
 
 ITERATIONS = 310_000
-PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault")
-PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "added_at", "sha256", "vault")
+PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault", "tested")
+PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "added_at", "sha256", "vault", "tested")
 PUBLIC_TEST_KEYS = ("file", "version", "label", "target", "status", "notes", "contents", "size", "added", "added_at",
-                    "sha256", "vault")
+                    "sha256", "vault", "tested")
 PUBLIC_DETAIL_KEYS = ("store_url", "tagline", "description", "release", "publisher", "rating", "rating_count",
                       "age_rating", "age_rating_img", "age_descriptors", "genres", "trailer", "screenshots",
                       "hltb_id", "hltb_main", "hltb_plus", "hltb_100", "hltb_score")
@@ -91,6 +91,13 @@ def main():
     # private/titles.json: English display names for games whose file name is in another
     # language or carries junk; the original name is kept as "native" (shown and searchable).
     titles = load_json(PRIVATE / "titles.json", {})
+    # private/compat.json (optional): real test reports per file name, e.g.
+    # {"FW 4xx PPSA28502 ... .zip": [{"fw": "9.60", "console": "PS5", "result": "Works", "date": "2026-12-17"}]}
+    # The site only says a build was tested when a report is listed here.
+    compat = load_json(PRIVATE / "compat.json", {})
+    for g in data["games"]:
+        for x in g["builds"] + g.get("dlc", []) + g.get("tests", []):
+            x["tested"] = [r for r in compat.get(x["file"], []) if isinstance(r, dict) and r.get("fw")]
     # Only the LinkVault link is published: the vault page lists VikingFile and the other hosts.
     for g in data["games"]:
         v = vaults.get(g["id"])
@@ -114,7 +121,9 @@ def main():
             "details": {k: v for k, v in details.get(g["id"], {}).items() if k in PUBLIC_DETAIL_KEYS},
         })
     games = group_versions(games, load_json(PRIVATE / "groups.json", {}))
-    payload = json.dumps({"built": time.strftime("%Y-%m-%d %H:%M"), "games": games},
+    # Tool / project pages (tools/fetch_projects.py); empty until that has run.
+    projects = load_json(PRIVATE / "projects.json", {}).get("projects", [])
+    payload = json.dumps({"built": time.strftime("%Y-%m-%d %H:%M"), "games": games, "projects": projects},
                          ensure_ascii=False, separators=(",", ":")).encode()
     # The salt stays the same between builds, so a device that ticked
     # "Remember" stays unlocked after updates (until the password changes).
@@ -132,7 +141,8 @@ def main():
     try:
         if old.get("salt") == b64(salt) and old.get("iter") == ITERATIONS:
             prev = json.loads(AESGCM(key).decrypt(base64.b64decode(old["iv"]), base64.b64decode(old["data"]), None))
-            if prev.get("games") == json.loads(payload)["games"]:
+            new = json.loads(payload)
+            if prev.get("games") == new["games"] and prev.get("projects", []) == new["projects"]:
                 print(f"The site list is unchanged ({len(games)} games, {len(items)} files); nothing to rebuild.")
                 return
     except Exception:

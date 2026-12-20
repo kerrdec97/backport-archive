@@ -4,158 +4,130 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#080b12">
 <title>Backport Archive</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d0b16'/%3E%3Cpath d='M18 44V20h14a10 10 0 0 1 0 20h-6' fill='none' stroke='%2378f5d0' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a4fb8'/%3E%3Cpath d='M17.5 8.5 10 16l7.5 7.5M23 8.5 15.5 16 23 23.5' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=20261220b">
 </head>
 <body>
 
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-kofi" viewBox="0 0 24 24"><path fill="currentColor" d="M3 6h14a4 4 0 0 1 0 8h-1.2A6 6 0 0 1 10 19H8a5 5 0 0 1-5-5V6zm13 2v4h1a2 2 0 0 0 0-4h-1zM9.5 9.2c-1-1-2.7-.3-2.7 1.1 0 1.3 1.6 2.5 2.7 3.4 1.1-.9 2.7-2.1 2.7-3.4 0-1.4-1.7-2.1-2.7-1.1z"/></symbol>
-  <symbol id="i-tg" viewBox="0 0 24 24"><path fill="currentColor" d="M21.5 3.6 2.9 10.8c-1.2.5-1.2 1.2-.2 1.5l4.8 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.3zM9.6 14.1l8.6-7.6c.4-.3-.1-.5-.6-.2l-10.5 6.6"/></symbol>
-  <symbol id="i-dc" viewBox="0 0 24 24"><path fill="currentColor" d="M19.3 5.3A16.6 16.6 0 0 0 15.2 4l-.5 1a15.3 15.3 0 0 0-5.4 0l-.5-1a16.6 16.6 0 0 0-4.1 1.3C2.1 9.2 1.4 13 1.8 16.7A16.8 16.8 0 0 0 6.8 19.2l1.1-1.7a10.8 10.8 0 0 1-1.7-.8l.4-.3a11.9 11.9 0 0 0 10.8 0l.4.3c-.5.3-1.1.6-1.7.8l1.1 1.7a16.7 16.7 0 0 0 5-2.5c.5-4.3-.7-8.1-2.9-11.4zM8.7 14.5c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2zm6.6 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2z"/></symbol>
+<!-- Icons: one set, drawn on a 24px grid with 1.8px strokes. -->
+<svg width="0" height="0" class="sprite" aria-hidden="true">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1a4fb8"/><path d="M17.5 8.5 10 16l7.5 7.5M23 8.5 15.5 16 23 23.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 4l8.5 6.5V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/></symbol>
+    <symbol id="i-dlc" viewBox="0 0 24 24"><path d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9.5 3.5h5M10.5 3.5v5.2L5 18.3a1.5 1.5 0 0 0 1.3 2.2h11.4a1.5 1.5 0 0 0 1.3-2.2l-5.5-9.6V3.5"/><path d="M7.5 14h9"/></symbol>
+    <symbol id="i-tools" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.2 5.1L4 17l3 3 5.6-5.5a4 4 0 0 0 5.1-5.2l-2.5 2.5-2.4-.6-.6-2.4z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r=".6"/><circle cx="4.8" cy="12" r=".6"/><circle cx="4.8" cy="17.5" r=".6"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-arrow-l" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M4 7h3.5c3.5 0 5.5 10 9 10H20m0 0-2.5-2.5M20 17l-2.5 2.5M4 17h3.5c1.4 0 2.6-1.6 3.6-3.5M20 7h-3.5c-1.4 0-2.6 1.6-3.6 3.5M20 7l-2.5-2.5M20 7l-2.5 2.5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V4.5M5.5 4.5h11l-2 4 2 4h-11"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path class="fill" d="M12 2.8a9.3 9.3 0 0 0-2.9 18.1c.5.1.6-.2.6-.4v-1.7c-2.6.6-3.2-1.1-3.2-1.1-.4-1.1-1-1.4-1-1.4-.9-.6 0-.6 0-.6.9.1 1.4 1 1.4 1 .8 1.4 2.2 1 2.7.8.1-.6.3-1 .6-1.2-2.1-.2-4.2-1-4.2-4.6 0-1 .4-1.8.9-2.5 0-.2-.4-1.2.1-2.5 0 0 .8-.2 2.6 1a8.8 8.8 0 0 1 4.7 0c1.8-1.2 2.6-1 2.6-1 .5 1.3.2 2.3.1 2.5.6.7.9 1.5.9 2.5 0 3.6-2.2 4.4-4.2 4.6.3.3.6.8.6 1.6v2.4c0 .2.2.5.6.4A9.3 9.3 0 0 0 12 2.8z"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4.5 5.5A1.5 1.5 0 0 1 6 4h13.5v14H6a1.5 1.5 0 0 0-1.5 1.5zM4.5 19.5A1.5 1.5 0 0 0 6 21h13.5v-3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path class="fill" d="M8 5.5v13l10.5-6.5z"/></symbol>
+    <symbol id="i-kofi" viewBox="0 0 24 24"><path class="fill" d="M3 6h14a4 4 0 0 1 0 8h-1.2A6 6 0 0 1 10 19H8a5 5 0 0 1-5-5V6zm13 2v4h1a2 2 0 0 0 0-4h-1zM9.5 9.2c-1-1-2.7-.3-2.7 1.1 0 1.3 1.6 2.5 2.7 3.4 1.1-.9 2.7-2.1 2.7-3.4 0-1.4-1.7-2.1-2.7-1.1z"/></symbol>
+    <symbol id="i-tg" viewBox="0 0 24 24"><path class="fill" d="M21.5 3.6 2.9 10.8c-1.2.5-1.2 1.2-.2 1.5l4.8 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.3zM9.6 14.1l8.6-7.6c.4-.3-.1-.5-.6-.2l-10.5 6.6"/></symbol>
+    <symbol id="i-dc" viewBox="0 0 24 24"><path class="fill" d="M19.3 5.3A16.6 16.6 0 0 0 15.2 4l-.5 1a15.3 15.3 0 0 0-5.4 0l-.5-1a16.6 16.6 0 0 0-4.1 1.3C2.1 9.2 1.4 13 1.8 16.7A16.8 16.8 0 0 0 6.8 19.2l1.1-1.7a10.8 10.8 0 0 1-1.7-.8l.4-.3a11.9 11.9 0 0 0 10.8 0l.4.3c-.5.3-1.1.6-1.7.8l1.1 1.7a16.7 16.7 0 0 0 5-2.5c.5-4.3-.7-8.1-2.9-11.4zM8.7 14.5c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2zm6.6 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2z"/></symbol>
+  </defs>
 </svg>
 
+<!-- Lock screen: the list stays encrypted until the password is entered. -->
 <div id="lock" class="lock">
-  <div class="lock-glow"></div>
   <form id="lock-form" class="lock-card" autocomplete="off">
-    <div class="brand brand-lg"><span class="brand-mark">B</span><span>Backport <b>Archive</b></span></div>
-    <p class="lock-sub">Private archive. Enter the password to unlock.</p>
+    <div class="brand brand-lock"><svg class="brand-mark"><use href="#i-logo"/></svg><span class="brand-name">Backport <b>Archive</b></span></div>
+    <p class="lock-sub">This archive is private. Enter the password to unlock it.</p>
+    <label class="sr-only" for="pw">Password</label>
     <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
-    <label class="remember"><input id="remember" type="checkbox"> Remember on this device</label>
-    <button type="submit" class="btn btn-primary" id="unlock-btn">Unlock</button>
+    <label class="check"><input id="remember" type="checkbox"> Remember on this device</label>
+    <button type="submit" class="btn btn-primary btn-block" id="unlock-btn">Unlock</button>
     <p id="lock-err" class="lock-err" role="alert"></p>
   </form>
 </div>
 
 <div id="app" class="app" hidden>
-  <header class="top">
-    <div class="brand"><span class="brand-mark">B</span><span>Backport <b>Archive</b></span></div>
-    <div class="search-wrap">
-      <input id="q" type="search" placeholder="Search title or ID…" aria-label="Search">
-      <kbd>/</kbd>
+  <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+    <a class="brand" href="#/" aria-label="Backport Archive home">
+      <svg class="brand-mark"><use href="#i-logo"/></svg>
+      <span class="brand-name">Backport <b>Archive</b></span>
+    </a>
+    <nav class="nav">
+      <a class="nav-link" href="#/" data-nav="home"><svg class="ic"><use href="#i-home"/></svg>Home</a>
+      <a class="nav-link" href="#/library" data-nav="library"><svg class="ic"><use href="#i-library"/></svg>Library<span class="nav-count" id="nc-library"></span></a>
+      <a class="nav-link" href="#/recent" data-nav="recent"><svg class="ic"><use href="#i-clock"/></svg>Recently added</a>
+      <a class="nav-link" href="#/top" data-nav="top"><svg class="ic"><use href="#i-star"/></svg>Top rated</a>
+      <div class="nav-label">Content</div>
+      <a class="nav-link" href="#/dlc" data-nav="dlc"><svg class="ic"><use href="#i-dlc"/></svg>DLC<span class="nav-count" id="nc-dlc"></span></a>
+      <a class="nav-link" href="#/testing" data-nav="testing"><svg class="ic"><use href="#i-flask"/></svg>Testing<span class="nav-count" id="nc-testing"></span></a>
+      <a class="nav-link" href="#/tools" data-nav="tools"><svg class="ic"><use href="#i-tools"/></svg>Tools<span class="nav-count" id="nc-tools"></span></a>
+      <div class="nav-label">Community</div>
+      <button class="nav-link" data-form="request"><svg class="ic"><use href="#i-plus"/></svg>Request a backport</button>
+      <button class="nav-link" data-form="report"><svg class="ic"><use href="#i-flag"/></svg>Report an issue</button>
+    </nav>
+    <div class="side-stats" id="side-stats"></div>
+    <div class="side-foot">
+      <div class="socials">
+        <a class="social" href="https://ko-fi.com/deckerr97" target="_blank" rel="noopener noreferrer" title="Support on Ko-fi"><svg class="ic"><use href="#i-kofi"/></svg><span>Ko-fi</span></a>
+        <a class="social" href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer" title="Telegram @deckerr977"><svg class="ic"><use href="#i-tg"/></svg><span>Telegram</span></a>
+        <button class="social" data-discord title="Copy Discord username: scottish_deckerr"><svg class="ic"><use href="#i-dc"/></svg><span>Discord</span></button>
+      </div>
+      <button class="lock-link" id="lock-btn" title="Lock the archive and forget this device"><svg class="ic"><use href="#i-lock"/></svg>Lock archive</button>
     </div>
-    <div class="top-actions">
-      <button class="btn btn-ghost" id="random-btn" title="Open a random game">Random</button>
-      <button class="btn btn-ghost" id="lock-btn" title="Lock and forget this device">Lock</button>
-    </div>
-  </header>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
 
-  <section class="contact-bar">
-    <div class="contact-actions">
-      <button class="btn btn-accent" data-form="request">Request a backport</button>
-      <button class="btn" data-form="report">Report an issue</button>
-    </div>
-    <div class="socials">
-      <a class="social kofi" href="https://ko-fi.com/deckerr97" target="_blank" rel="noopener noreferrer"><svg><use href="#i-kofi"/></svg>Buy me a coffee</a>
-      <a class="social tg" href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer"><svg><use href="#i-tg"/></svg>@deckerr977</a>
-      <button class="social dc" id="discord-btn" title="Copy Discord username"><svg><use href="#i-dc"/></svg>scottish_deckerr</button>
-    </div>
-  </section>
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menu-btn" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
+      <a class="brand brand-top" href="#/" aria-label="Backport Archive home"><svg class="brand-mark"><use href="#i-logo"/></svg></a>
+      <div class="search" role="search">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input id="q" type="search" placeholder="Search games, title IDs or versions" aria-label="Search the archive" autocomplete="off" spellcheck="false">
+        <kbd title="Press / to search">/</kbd>
+      </div>
+      <button class="btn btn-ghost" id="random-btn" title="Open a random game"><svg class="ic"><use href="#i-shuffle"/></svg><span>Random</span></button>
+    </header>
 
-  <nav class="tabs" role="tablist" aria-label="Section">
-    <button class="tab on" role="tab" data-tab="backports">Backports <span id="n-backports"></span></button>
-    <button class="tab" role="tab" data-tab="dlc">DLC <span id="n-dlc"></span></button>
-    <button class="tab" role="tab" data-tab="tests">Testing <span id="n-tests"></span></button>
-  </nav>
+    <main id="view" class="view" tabindex="-1"></main>
 
-  <section class="test-intro" id="test-intro" hidden>
-    <h2>Help test new fixes</h2>
-    <p>These builds are not confirmed yet, for example PS5 Pro fixes that need a Pro to try. Download one, test it, and press <b>Send test result</b> in the game's panel. Say whether it worked, plus your console and firmware.</p>
-  </section>
-
-  <section class="toolbar">
-    <div class="chips" id="fw-chips" role="group" aria-label="Firmware">
-      <button class="chip on" data-fw="">All FW</button>
-      <button class="chip" data-fw="FW 4.xx">FW 4.xx+</button>
-      <button class="chip" data-fw="FW 5.xx+">FW 5.xx+</button>
-      <button class="chip" data-fw="PS5 Pro 9.xx+">PS5 Pro 9.xx+</button>
-    </div>
-    <div class="toolbar-right">
-      <select id="links-filter" aria-label="Link status">
-        <option value="">All games</option>
-        <option value="ok">Download ready</option>
-        <option value="missing">No link yet</option>
-      </select>
-      <select id="sort" aria-label="Sort">
-        <option value="az">Name A–Z</option>
-        <option value="za">Name Z–A</option>
-        <option value="new">Newest first</option>
-        <option value="rating">Highest rated</option>
-        <option value="size">Largest first</option>
-        <option value="id">Title ID</option>
-      </select>
-    </div>
-  </section>
-
-  <p class="fw-legend" id="fw-legend"><b>FW4+</b> and <b>FW5+</b> builds work on that firmware and every firmware above it, on PS5 and PS5 Pro. A game with a <b>PRO 9+</b> build has Pro features (like PSSR): Pro owners on 9.xx or above should use that one.</p>
-
-  <p class="stats" id="stats"></p>
-
-  <section id="recent-wrap">
-    <h2 class="section-title">Recently uploaded</h2>
-    <div class="rail" id="recent"></div>
-  </section>
-
-  <div class="grid-head"><h2 class="section-title" id="grid-title">Library</h2><span id="count" class="count"></span></div>
-  <div class="grid" id="grid"></div>
-  <p class="empty" id="empty" hidden>Nothing here yet.</p>
-
-  <footer class="foot">
-    <div class="foot-links">
-      <a href="https://ko-fi.com/deckerr97" target="_blank" rel="noopener noreferrer">Ko-fi</a> ·
-      <a href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer">Telegram</a> ·
-      <a href="#" id="discord-foot">Discord: scottish_deckerr</a>
-    </div>
-    <div id="foot"></div>
-  </footer>
+    <footer class="footer">
+      <div class="footer-inner">
+        <span>Backport Archive · private archive</span>
+        <span id="built"></span>
+        <span class="footer-links">
+          <a href="https://ko-fi.com/deckerr97" target="_blank" rel="noopener noreferrer">Ko-fi</a>
+          <a href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer">Telegram</a>
+          <a href="#" data-discord>Discord: scottish_deckerr</a>
+        </span>
+      </div>
+    </footer>
+  </div>
 </div>
 
-<div id="modal" class="modal" hidden>
-  <div class="modal-backdrop" data-close></div>
-  <article class="modal-card" role="dialog" aria-modal="true" aria-labelledby="m-title">
-    <button class="modal-x" data-close aria-label="Close">×</button>
-    <div class="modal-hero" id="m-hero"></div>
-    <div class="modal-body">
-      <div class="modal-head">
-        <div class="m-cover" id="m-cover"></div>
-        <div>
-          <h3 id="m-title"></h3>
-          <div class="m-native" id="m-native" hidden></div>
-          <div class="tags" id="m-tags"></div>
-        </div>
-      </div>
-      <div class="facts" id="m-facts"></div>
-      <div class="hltb" id="m-hltb"></div>
-      <div id="m-trailer-wrap" class="trailer-wrap"></div>
-      <div class="m-desc" id="m-desc"></div>
-      <div class="shots" id="m-shots"></div>
-      <p class="m-notes" id="m-notes"></p>
-      <div id="m-tests-wrap">
-        <h4 class="m-sub">Test builds</h4>
-        <div id="m-tests" class="builds"></div>
-      </div>
-      <div id="m-builds-wrap">
-        <h4 class="m-sub">Backport builds</h4>
-        <div id="m-builds" class="builds"></div>
-      </div>
-      <div id="m-dlc-wrap">
-        <h4 class="m-sub">DLC packs</h4>
-        <div id="m-dlc" class="builds"></div>
-      </div>
-      <div class="m-foot">
-        <button class="btn btn-sm" id="m-report">Report an issue with this game</button>
-        <span class="sources" id="m-sources"></span>
-      </div>
-    </div>
-  </article>
-</div>
-
+<!-- Message forms: they copy a message to send on Telegram or Discord; the site sends nothing itself. -->
 <div id="form-modal" class="modal" hidden>
   <div class="modal-backdrop" data-fclose></div>
   <form class="modal-card form-card" id="msg-form" role="dialog" aria-modal="true" aria-labelledby="f-title">
-    <button type="button" class="modal-x" data-fclose aria-label="Close">×</button>
-    <h3 id="f-title"></h3>
+    <button type="button" class="icon-btn modal-x" data-fclose aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+    <h2 id="f-title"></h2>
     <p class="f-sub" id="f-sub"></p>
     <div class="f-grid" id="f-fields"></div>
     <div class="f-out" id="f-out" hidden>
@@ -169,7 +141,15 @@
   </form>
 </div>
 
-<div id="toast" class="toast" hidden></div>
-<script src="app.js"></script>
+<div id="lightbox" class="lightbox" hidden>
+  <button class="icon-btn lb-x" data-lbclose aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+  <button class="icon-btn lb-nav lb-prev" data-lb="-1" aria-label="Previous screenshot"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+  <img id="lb-img" alt="">
+  <button class="icon-btn lb-nav lb-next" data-lb="1" aria-label="Next screenshot"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+  <div class="lb-count" id="lb-count"></div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="app.js?v=20261220b"></script>
 </body>
 </html>
