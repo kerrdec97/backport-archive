@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#080b12">
 <title>Backport Archive</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a4fb8'/%3E%3Cpath d='M17.5 8.5 10 16l7.5 7.5M23 8.5 15.5 16 23 23.5' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261220f">
+<link rel="stylesheet" href="style.css?v=20261220h">
 </head>
 <body>
 
@@ -104,6 +104,7 @@
         <input id="q" type="search" placeholder="Search games, title IDs or versions" aria-label="Search the archive" autocomplete="off" spellcheck="false">
         <kbd title="Press / to search">/</kbd>
       </div>
+      <a class="test-pill" id="test-pill" href="#/testing" title="Builds that need testers" hidden><span class="dot"></span><span id="test-pill-text"></span></a>
       <button class="btn btn-ghost" id="random-btn" title="Open a random game"><svg class="ic"><use href="#i-shuffle"/></svg><span>Random</span></button>
     </header>
 
@@ -111,7 +112,7 @@
 
     <footer class="footer">
       <div class="footer-inner">
-        <span>Backport Archive · private archive</span>
+        <span>Backport Archive · made in my spare time. If it helps you, <a class="footer-kofi" href="https://ko-fi.com/deckerr97" target="_blank" rel="noopener noreferrer">a tip on Ko-fi</a> keeps it going.</span>
         <span id="built"></span>
         <span class="footer-links">
           <a href="https://ko-fi.com/deckerr97" target="_blank" rel="noopener noreferrer">Ko-fi</a>
@@ -151,6 +152,6 @@
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="app.js?v=20261220f"></script>
+<script src="app.js?v=20261220h"></script>
 </body>
 </html>

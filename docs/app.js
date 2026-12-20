@@ -9,6 +9,9 @@
   const VIEW_STORE = "bpa.view.v1";
   const TELEGRAM = "https://t.me/deckerr977";
   const DISCORD = "scottish_deckerr";
+  const KOFI = "https://ko-fi.com/deckerr97";
+  const GUI_ISSUE = "https://github.com/kerrdec97/PS5-Backport-GUI/issues/new?template=bug_report.yml";
+  const SUPPORT_TEXT = "Every backport here takes hours to make: finding the fix, building it and testing it, and I share them all for free. If they've helped you and you're able to, a tip on Ko-fi helps me keep it going. Thank you either way.";
 
   const state = { games: [], projects: [], built: "", byId: new Map() };
 
@@ -155,6 +158,10 @@
     route();
   }
   const gameOf = (id) => state.byId.get(String(id || "").toUpperCase());
+  const testRows = () => state.games.flatMap((g) => g.tests.map((x, i) => ({ g, x, i }))).sort((a, b) => when(b.x).localeCompare(when(a.x)));
+  const testBadge = (x) => `<span class="badge hot">${/pro/i.test(x.target) ? "PS5 PRO TEST" : "NEEDS TESTING"}</span>`;
+  const testActions = ({ g, x, i }) => `${linked(x) ? `<a class="btn btn-hot btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}Download</a>` : `<span class="not-up">Link coming soon</span>`}
+    <button class="btn btn-sm" data-test-result="${esc(g.id)}:${i}">Send test result</button>`;
 
   function fillShell() {
     const g = state.games;
@@ -165,6 +172,10 @@
     $("#nc-library").textContent = g.filter((x) => x.builds.length).length;
     $("#nc-dlc").textContent = dlc || "";
     $("#nc-testing").textContent = tests || "";
+    $("#nc-testing").classList.toggle("hot", tests > 0);
+    const tb = $("#test-pill");
+    tb.hidden = !tests;
+    $("#test-pill-text").textContent = `${plural(tests, "build")} ${tests === 1 ? "needs" : "need"} testers`;
     $("#nc-tools").textContent = state.projects.length || "";
     $("#side-stats").innerHTML = [[g.filter((x) => x.builds.length).length, "Games"], [builds, "Builds"], [dlc, "DLC packs"], [size(total), "Archived"]]
       .map(([n, l]) => `<div><b>${esc(n)}</b><span>${l}</span></div>`).join("");
@@ -175,8 +186,8 @@
   const ratingHTML = (d) => (d.rating ? `<span class="rating" title="PlayStation Store rating">${icon("star")}${d.rating.toFixed(1)}</span>` : "");
   function gameBadges(g, mode) {
     if (mode === "dlc") return `<span class="badge dlc">DLC</span>`;
-    if (mode === "testing") return [...new Set(g.tests.map((t) => (/pro/i.test(t.target) ? "PRO TEST" : "TEST")))].map((t) => `<span class="badge ${t === "PRO TEST" ? "pro" : "test"}">${t}</span>`).join("");
-    return g.tiers.map((k) => fwBadge(k)).join("") + (g.tests.length && mode !== "plain" ? `<span class="badge test">TEST</span>` : "");
+    if (mode === "testing") return [...new Set(g.tests.map((t) => (/pro/i.test(t.target) ? "PRO TEST" : "TESTING")))].map((t) => `<span class="badge hot">${t}</span>`).join("");
+    return g.tiers.map((k) => fwBadge(k)).join("") + (g.tests.length && mode !== "plain" ? `<span class="badge hot">TESTING</span>` : "");
   }
   function cardHTML(g, opts = {}) {
     const extra = g.versions.length > 1 ? `<span class="more-ids" title="${esc(g.versions.map((v) => v.id).join(", "))}">+${g.versions.length - 1}</span>` : "";
@@ -282,10 +293,25 @@
           <button class="icon-btn" data-hero="1" aria-label="Next">${icon("chev-r")}</button></div>` : ""}
       </section>` : ""}
 
+      ${testN ? `<section class="test-band">
+        <div class="test-band-head">
+          <span class="test-band-icon">${icon("flask")}</span>
+          <div><span class="eyebrow hot">Testers wanted</span>
+            <h2>${plural(testN, "build")} ${testN === 1 ? "needs" : "need"} testing</h2>
+            <p>${testN === 1 ? "This build isn't" : "These builds aren't"} confirmed on a console yet. A quick result from you, worked or didn't, tells me if a fix is ready for everyone with the same console.</p></div>
+          <a class="btn" href="#/testing">How testing works ${icon("chev-r")}</a>
+        </div>
+        <div class="test-band-list">${testRows().slice(0, 4).map((r) => `<div class="test-mini">
+          <a class="test-mini-art" href="#/game/${esc(r.g.id)}">${coverImg(r.g)}</a>
+          <div class="test-mini-body">${testBadge(r.x)}<a class="test-mini-title" href="#/game/${esc(r.g.id)}">${esc(r.g.title)}</a>
+            <span class="test-mini-sub">${esc([r.x.target && "For " + r.x.target, r.x.version && "v" + r.x.version].filter(Boolean).join(" · "))}</span></div>
+          <div class="test-mini-actions">${testActions(r)}</div></div>`).join("")}</div>
+      </section>` : ""}
+
       <div class="quick">
         <a class="panel quick-tile" href="#/library"><span class="quick-icon">${icon("library")}</span><span><b>Library</b><span>${plural(games.length, "game")} · ${plural(builds, "build")}</span></span>${icon("chev-r", "ic ic-go")}</a>
         <a class="panel quick-tile" href="#/dlc"><span class="quick-icon">${icon("dlc")}</span><span><b>DLC</b><span>${plural(dlcN, "DLC pack")}</span></span>${icon("chev-r", "ic ic-go")}</a>
-        <a class="panel quick-tile" href="#/testing"><span class="quick-icon">${icon("flask")}</span><span><b>Testing</b><span>${testN ? plural(testN, "build") + (testN === 1 ? " needs" : " need") + " testers" : "No open tests"}</span></span>${icon("chev-r", "ic ic-go")}</a>
+        <a class="panel quick-tile ${testN ? "quick-hot" : ""}" href="#/testing"><span class="quick-icon">${icon("flask")}</span><span><b>Testing</b><span>${testN ? plural(testN, "build") + (testN === 1 ? " needs" : " need") + " testers" : "No open tests"}</span></span>${icon("chev-r", "ic ic-go")}</a>
         <a class="panel quick-tile" href="#/tools"><span class="quick-icon">${icon("tools")}</span><span><b>Tools</b><span>${plural(state.projects.length, "project")}</span></span>${icon("chev-r", "ic ic-go")}</a>
       </div>
 
@@ -310,6 +336,12 @@
         ${sectionHead("Tools and projects", `<a class="text-link" href="#/tools">All tools ${icon("chev-r")}</a>`)}
         <div class="tool-grid">${state.projects.slice(0, 4).map(toolCard).join("")}</div>
       </section>` : ""}
+
+      <section class="section support">
+        <span class="support-icon">${icon("kofi")}</span>
+        <div><h3>Support the archive</h3><p>${esc(SUPPORT_TEXT)}</p></div>
+        <a class="btn" href="${KOFI}" target="_blank" rel="noopener noreferrer">${icon("kofi")}Tip on Ko-fi</a>
+      </section>
 
       <section class="section">
         ${sectionHead(`Library <span class="count">${plural(games.length, "game")}</span>`, `<a class="text-link" href="#/library">Open the library ${icon("chev-r")}</a>`)}
@@ -494,7 +526,7 @@
             <div class="g-actions">
               ${g.builds.length ? `<a class="btn btn-primary btn-lg" href="#downloads" data-jump="downloads">${icon("download")}Downloads</a>` : ""}
               ${g.dlc.length ? `<a class="btn btn-lg" href="#dlc" data-jump="dlc">${icon("dlc")}DLC</a>` : ""}
-              ${g.tests.length ? `<a class="btn btn-lg" href="#testing" data-jump="testing">${icon("flask")}Test builds</a>` : ""}
+              ${g.tests.length ? `<a class="btn btn-lg btn-hot-outline" href="#testing" data-jump="testing">${icon("flask")}Help test</a>` : ""}
               <button class="btn btn-lg btn-ghost" data-report>${icon("flag")}Report an issue</button>
               <button class="btn btn-lg btn-ghost" data-copylink>${icon("copy")}Copy link</button>
             </div>
@@ -525,9 +557,9 @@
           </section>` : ""}
 
           ${g.tests.length ? `<section class="g-section" id="testing"><h2>Test builds <span class="count">${plural(g.tests.length, "build")}</span></h2>
-            <p class="notice warn" style="margin-bottom:12px">${icon("flask")}<span><b>Experimental, not confirmed yet.</b> Try one and press <b>Send test result</b>: say whether it worked, plus your console and firmware.</span></p>
+            <p class="notice hot" style="margin-bottom:12px">${icon("flask")}<span><b>Testers wanted: not confirmed yet.</b> Try it and press <b>Send test result</b> with whether it worked, your console and firmware. Your result decides whether this fix is ready.</span></p>
             <div class="dl-group">${g.tests.map((x, i) => `<div class="dl-head" style="border-top:${i ? "1px solid var(--line)" : "0"}">
-              <span class="badge ${/pro/i.test(x.target) ? "pro" : "test"}">${/pro/i.test(x.target) ? "PRO TEST" : "TEST"}</span>
+              ${testBadge(x)}
               <div class="dl-head-text"><b>${esc(x.target || "Test build")}</b><span>Made for testing; not a confirmed release</span></div>
               <span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>${downloadRow(x, g, "test", i)}`).join("")}</div>
           </section>` : ""}
@@ -567,18 +599,27 @@
   };
   VIEWS.testing = () => {
     setTitle("Testing");
-    const rows = state.games.flatMap((g) => g.tests.map((x, i) => ({ g, x, i }))).sort((a, b) => when(b.x).localeCompare(when(a.x)));
-    $("#view").innerHTML = `<div class="page-head"><div><h1>Testing</h1><p class="page-sub">Builds that are not confirmed yet, for example PS5 Pro fixes that need a Pro to try.</p></div></div>
-      <p class="notice warn" style="margin-bottom:16px">${icon("flask")}<span><b>Help test new fixes.</b> Download a build, try it, and press <b>Send test result</b>. Say whether it worked, plus your console and firmware. Nothing here is marked as working until a result comes back.</span></p>
-      ${rows.length ? `<div class="stack">${rows.map(({ g, x, i }) => `<article class="panel item-card">
+    const rows = testRows();
+    const step = (n, title, text) => `<div class="test-step"><span class="howto-n hot">${n}</span><div><b>${title}</b><span>${text}</span></div></div>`;
+    $("#view").innerHTML = `
+      <section class="test-hero">
+        <div><span class="eyebrow hot">Testers wanted</span><h1>Help test new builds</h1>
+          <p class="page-sub">These builds aren't confirmed on a console yet, for example PS5 Pro fixes that need a Pro to try. One result from you, whether it worked or not, can confirm a fix for everyone with the same console. Nothing here is marked as working until someone confirms it.</p></div>
+        <div class="test-steps">
+          ${step(1, "Download", "Open the build's LinkVault page and pick a mirror.")}
+          ${step(2, "Try it", "Install it and play past the point the notes mention.")}
+          ${step(3, "Send your result", "Press <b>Send test result</b>: worked or not, your console and firmware.")}
+        </div>
+      </section>
+      ${rows.length ? `<div class="stack">${rows.map((r) => { const { g, x } = r; return `<article class="panel item-card test-card">
         <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
-        <div class="item-body"><div class="hero-badges"><span class="badge ${/pro/i.test(x.target) ? "pro" : "test"}">${/pro/i.test(x.target) ? "PRO TEST" : "TEST"}</span><span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
+        <div class="item-body"><div class="hero-badges">${testBadge(x)}<span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
           <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
           <div class="item-sub"><span class="mono">${esc(x.pid || g.id)}</span>${x.target ? `<span>For ${esc(x.target)}</span>` : ""}${x.version ? `<span>Version ${esc(x.version)}</span>` : ""}<span>${size(x.size)}</span>${x.added ? `<span>Added ${esc(x.added)}</span>` : ""}</div>
           ${x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : `<div class="item-sub"><span>${esc(x.file)}</span></div>`}</div>
-        <div class="item-actions">${linked(x) ? `<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}LinkVault</a>` : `<span class="not-up">Link coming soon</span>`}
-          <button class="btn btn-sm" data-test-result="${esc(g.id)}:${i}">Send test result</button></div></article>`).join("")}</div>`
-        : emptyHTML("flask", "No test builds right now", `New fixes that need testing, like PS5 Pro builds, show up here. Follow on <a href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> to hear when one goes up.`)}`;
+        <div class="item-actions">${testActions(r)}</div></article>`; }).join("")}</div>`
+        : emptyHTML("flask", "No test builds right now", `New fixes that need testing, like PS5 Pro builds, show up here. Follow on <a href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> to hear when one goes up.`)}
+      <p class="notice" style="margin-top:16px">${icon("info")}<span>If a test build fails, a log makes the next attempt much more likely to work. See <a class="text-link" href="#/report">how to capture one</a>.</span></p>`;
   };
 
   // ---------- tools ----------
@@ -681,6 +722,17 @@
         <div class="g-actions"><button class="btn btn-primary" data-open-form="report">${icon("flag")}Report an issue</button></div></div>
       <div class="g-body">
         <div class="g-main">
+          <section class="g-section"><h2>Where to report</h2>
+            <div class="where">
+              <div class="panel where-card"><span class="quick-icon">${icon("tg")}</span><div><b>Telegram or Discord</b>
+                <p>Fill in the report form, paste the message to me and send your log files in the same chat. Private between you and me.</p>
+                <button class="btn btn-primary btn-sm" data-open-form="report">${icon("flag")}Report an issue</button></div></div>
+              <div class="panel where-card"><span class="quick-icon">${icon("github")}</span><div><b>GitHub issue form</b>
+                <p>The PS5 Backport GUI form asks for each detail and log step by step. Needs a free GitHub account; issues there are public, so check your logs for anything personal first.</p>
+                <a class="btn btn-sm" href="${GUI_ISSUE}" target="_blank" rel="noopener noreferrer">${icon("github")}Open the GitHub form</a></div></div>
+            </div>
+          </section>
+
           <section class="g-section"><h2>1. What to include</h2>
             <div class="panel side-panel"><ul class="checklist">
               <li><b>Game</b> and its <b>title ID</b> (PPSA…) and <b>game version</b></li>
@@ -716,7 +768,7 @@
           <section class="g-section"><h2>4. Send it</h2>
             <ol class="howto">
               ${step(1, "Fill in the report form", `<p>Press <b>Report an issue</b> (or <b>Send test result</b> on a test build) and tick the logs you have. The form copies a ready-made message.</p>`)}
-              ${step(2, "Paste it to me", `<p>Paste it on <a class="text-link" href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer">Telegram @deckerr977</a> or Discord <b>scottish_deckerr</b>.</p>`)}
+              ${step(2, "Paste it to me", `<p>Paste it on <a class="text-link" href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer">Telegram @deckerr977</a> or Discord <b>scottish_deckerr</b>. Or use the <a class="text-link" href="${GUI_ISSUE}" target="_blank" rel="noopener noreferrer">GitHub issue form</a> instead.</p>`)}
               ${step(3, "Attach the files in the same chat", `<p>Send the log ZIPs and screenshots as files in that chat. Only I can see a private chat; nothing is posted on this site.</p>`)}
             </ol>
           </section>
@@ -729,7 +781,7 @@
             <li>Game files or game executables</li>
             <li>Passwords, account details or anything personal</li></ul>
             <p class="side-note">Log file names contain your console's IP address; renaming them is fine.</p></div>
-          <div class="panel side-panel"><h3>A bug in a tool?</h3><p class="side-note" style="margin:0">Problems with PS5 Backport GUI itself go on its <a class="text-link" href="https://github.com/kerrdec97/PS5-Backport-GUI/issues" target="_blank" rel="noopener noreferrer">GitHub issues</a>, with its <b>Export logs</b> ZIP.</p></div>
+          <div class="panel side-panel"><h3>A bug in the GUI itself?</h3><p class="side-note" style="margin:0">If PS5 Backport GUI fails to build, use its <a class="text-link" href="${GUI_ISSUE}" target="_blank" rel="noopener noreferrer">GitHub issue form</a> and attach its <b>Export logs</b> ZIP (top bar).</p></div>
         </aside>
       </div>`;
   };
@@ -819,7 +871,7 @@
       head: "BACKPORT REQUEST",
     },
     report: {
-      title: "Report an issue", sub: "Something not working? Tell me what happened, on which console, and send your logs.",
+      title: "Report an issue", sub: "Something not working? Tell me what happened, on which console, and send your logs.", github: true,
       guide: true, files: true,
       fields: [["game", "Game", "text", true, "full"], ["build", "Which build", "builds", false, "full"], ["fw", "Your firmware", "text", true],
         ["console", "Your console", CONSOLES, true], ["symptom", "What does it do", SYMPTOMS, true, "full"],
@@ -843,7 +895,8 @@
     formType = type; lastFocus = document.activeElement;
     const f = FORMS[type];
     $("#f-title").textContent = f.title; $("#f-out").hidden = true;
-    $("#f-sub").innerHTML = esc(f.sub) + (f.guide ? ` <a class="text-link" href="#/report" data-fclose>How to get logs</a>` : "");
+    $("#f-sub").innerHTML = esc(f.sub) + (f.guide ? ` <a class="text-link" href="#/report" data-fclose>How to get logs</a>` : "")
+      + (f.github ? `<span class="f-alt">Prefer GitHub? Use the <a class="text-link" href="${GUI_ISSUE}" target="_blank" rel="noopener noreferrer">PS5 Backport GUI issue form</a>; it walks you through the logs.</span>` : "");
     $("#f-out-text").textContent = f.files ? "Your message is copied. Paste it to me on Telegram or Discord, then send your log ZIPs and screenshots in the same chat." : "Your message is copied. Paste it to me on Telegram or Discord:";
     const g = preset.game ? state.games.find((x) => x.title === preset.game) : null;
     $("#f-fields").innerHTML = f.fields.map(([name, label, kind, req, cls]) => {
