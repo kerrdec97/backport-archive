@@ -97,7 +97,7 @@ def main():
     compat = load_json(PRIVATE / "compat.json", {})
     for g in data["games"]:
         for x in g["builds"] + g.get("dlc", []) + g.get("tests", []):
-            x["tested"] = [r for r in compat.get(x["file"], []) if isinstance(r, dict) and r.get("fw")]
+            x["tested"] = [r for r in compat.get(x["file"], []) if isinstance(r, dict) and (r.get("fw") or r.get("console"))]
     # Only the LinkVault link is published: the vault page lists VikingFile and the other hosts.
     for g in data["games"]:
         v = vaults.get(g["id"])

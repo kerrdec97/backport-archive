@@ -240,6 +240,10 @@ svg.ic use { pointer-events: none; }
 .card-meta .mono { color: var(--text-2); }
 .rating { display: inline-flex; align-items: center; gap: 3px; color: var(--text-2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rating .ic { width: 13px; height: 13px; color: #f2c14e; fill: currentColor; stroke: none; }
+.card-note { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; color: #1d1404; background: var(--warn); }
+.card-note .ic { width: 12px; height: 12px; stroke-width: 2.4; }
+.game-note { font-size: 14px; }
+.game-note b { color: var(--text); }
 .more-ids { color: var(--muted); font-size: 11px; margin-left: 4px; }
 .placeholder {
   width: 100%; height: 100%; display: grid; place-items: center; font: 700 30px var(--font-display); color: rgba(255, 255, 255, .78);

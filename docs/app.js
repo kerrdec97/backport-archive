@@ -193,7 +193,7 @@
     const extra = g.versions.length > 1 ? `<span class="more-ids" title="${esc(g.versions.map((v) => v.id).join(", "))}">+${g.versions.length - 1}</span>` : "";
     const bottomLeft = opts.date ? esc(shortDate(g._newest)) : g._version ? "v" + esc(g._version) : "";
     return `<a class="card" href="#/game/${esc(g.id)}" title="${esc(g.title)}">
-      <div class="card-art">${coverImg(g)}<div class="card-badges">${gameBadges(g, opts.mode)}</div></div>
+      <div class="card-art">${coverImg(g)}<div class="card-badges">${gameBadges(g, opts.mode)}</div>${g.notes ? `<span class="card-note" title="${esc(g.notes)}">${icon("info")}Note</span>` : ""}</div>
       <div class="card-body">
         <div class="card-title">${esc(g.title)}</div>
         <div class="card-meta"><span><span class="mono">${esc(g.id)}</span>${extra}</span>${ratingHTML(g.details)}</div>
@@ -457,6 +457,13 @@
       ${kind !== "test" && (x.tested || []).length ? `<div class="dl-meta">Tested: ${testedText(x)}</div>` : ""}</div>
       <div class="dl-actions">${actions.join("")}</div></div>`;
   }
+  function groupStatus(items) {
+    const ok = items.flatMap((x) => x.tested || []).find((r) => /work|confirm|pass/i.test(r.result || "") && !/not|n't/i.test(r.result || ""));
+    const bad = items.flatMap((x) => x.tested || []).find((r) => /not|n't|fail|broken/i.test(r.result || ""));
+    if (bad) return `<span class="status bad" title="${esc(bad.result)}">Not working yet${bad.console ? " on " + esc(bad.console) : ""}</span>`;
+    if (ok) return `<span class="status ok" title="Confirmed by a test report">Confirmed${ok.console ? " on " + esc(ok.console) : ""}</span>`;
+    return `<span class="status" title="A released backport build. The tier says which firmware it targets; no test report is recorded for it yet.">Released</span>`;
+  }
   function downloadsHTML(g) {
     const order = ["FW 4.xx", "FW 4.xx standalone", "FW 5.xx+", "PS5 Pro 9.xx+"];
     const groups = {};
@@ -468,7 +475,7 @@
       return `<div class="dl-group" id="dl-${k}${isStandalone(t) ? "-sa" : ""}">
         <div class="dl-head">${fwBadge(k)}<div class="dl-head-text"><b>${esc(name)} build${groups[t].length > 1 ? "s" : ""}</b>
           <span>${esc(TIERS[k].target)} · ${esc(hardware(k, g))}</span></div>
-          <span class="status" title="A released backport build. The tier says which firmware it targets; see Test reports for confirmed results.">Released</span></div>
+          ${groupStatus(groups[t])}</div>
         ${groups[t].map((x) => downloadRow(x, g, "build")).join("")}</div>`;
     }).join("");
   }
@@ -536,6 +543,7 @@
 
       <div class="g-body">
         <div class="g-main">
+          ${g.notes ? `<p class="notice warn game-note">${icon("info")}<span>${esc(g.notes)}</span></p>` : ""}
           ${d.description || hl.some(([, v]) => v) ? `<section class="g-section"><h2>About this game</h2>
             ${d.description ? `<p class="desc clamp" id="desc">${esc(d.description)}</p>${d.description.length > 420 ? `<button class="text-link read-more" data-more>Read more</button>` : ""}` : ""}
             ${hl.some(([, v]) => v) ? `<div class="hltb">${hl.map(([k, v]) => `<div><b>${v ? v + " h" : "—"}</b><span>${k}</span></div>`).join("")}</div>` : ""}
