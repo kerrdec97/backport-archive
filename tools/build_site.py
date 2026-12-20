@@ -26,6 +26,8 @@ PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sh
 PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "added_at", "sha256", "vault", "tested")
 PUBLIC_TEST_KEYS = ("file", "version", "label", "target", "status", "notes", "contents", "size", "added", "added_at",
                     "sha256", "vault", "tested")
+PUBLIC_FIX_KEYS = ("file", "version", "label", "status", "notes", "size", "added", "added_at", "sha256", "vault",
+                   "tested")
 PUBLIC_DETAIL_KEYS = ("store_url", "tagline", "description", "release", "publisher", "rating", "rating_count",
                       "age_rating", "age_rating_img", "age_descriptors", "genres", "trailer", "screenshots",
                       "hltb_id", "hltb_main", "hltb_plus", "hltb_100", "hltb_score")
@@ -72,7 +74,7 @@ def group_versions(games, groups):
         main["versions"] = [{"id": m["id"], "region": m["region"],
                              "title": m["title"] if fold_title(m["title"]) != fold_title(main["title"]) else ""}
                             for m in members]
-        for part in ("builds", "dlc", "tests"):
+        for part in ("builds", "dlc", "fixes", "tests"):
             main[part] = [x for m in members for x in m[part]]
         main["notes"] = "\n".join(m["notes"] for m in members if m["notes"])
         out.append(main)
@@ -96,13 +98,13 @@ def main():
     # The site only says a build was tested when a report is listed here.
     compat = load_json(PRIVATE / "compat.json", {})
     for g in data["games"]:
-        for x in g["builds"] + g.get("dlc", []) + g.get("tests", []):
+        for x in g["builds"] + g.get("dlc", []) + g.get("fixes", []) + g.get("tests", []):
             x["tested"] = [r for r in compat.get(x["file"], []) if isinstance(r, dict) and (r.get("fw") or r.get("console"))]
     # Only the LinkVault link is published: the vault page lists VikingFile and the other hosts.
     for g in data["games"]:
         v = vaults.get(g["id"])
         if v:
-            for x in g["builds"] + g.get("dlc", []) + g.get("tests", []):
+            for x in g["builds"] + g.get("dlc", []) + g.get("fixes", []) + g.get("tests", []):
                 if x.get("viking") and not x.get("vault"):
                     x["vault"] = v["url"]
     games = []
@@ -117,6 +119,7 @@ def main():
             "bg": (COVERS / f"{g['id']}_bg.webp").exists(),
             "builds": tag(g["builds"], PUBLIC_BUILD_KEYS),
             "dlc": tag(g.get("dlc", []), PUBLIC_DLC_KEYS),
+            "fixes": tag(g.get("fixes", []), PUBLIC_FIX_KEYS),
             "tests": tag(g.get("tests", []), PUBLIC_TEST_KEYS),
             "details": {k: v for k, v in details.get(g["id"], {}).items() if k in PUBLIC_DETAIL_KEYS},
         })
@@ -133,7 +136,7 @@ def main():
     salt, iv = base64.b64decode(cfg["site_salt"]), os.urandom(12)
     key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt,
                      iterations=ITERATIONS).derive(pw.encode())
-    items = [x for g in games for x in g["builds"] + g["dlc"] + g["tests"]]
+    items = [x for g in games for x in g["builds"] + g["dlc"] + g["fixes"] + g["tests"]]
     # Same list as the one already there (same password too)? Keep that file, so a run with
     # nothing new makes no change to publish.
     out = DOCS / "data.enc.json"

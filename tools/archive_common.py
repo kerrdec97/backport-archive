@@ -33,6 +33,8 @@ DEFAULT_CONFIG = {
     "backport_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports"],
     "dlc_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports\WORKING DLC"],
     "test_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports\TESTING"],
+    # Confirmed fixes that go with a game's backport (a payload, a patch): shown on the game's page.
+    "fix_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports\FIXES"],
 }
 
 # DLC folder: "The Chant (PPSA03618 01.005.000)"
@@ -41,8 +43,9 @@ DLC_ZIPS = PRIVATE / "dlc_zips"
 
 
 def all_items(game):
-    """Every uploadable file of a game: backport builds, DLC packs, test builds."""
-    return list(game.get("builds", [])) + list(game.get("dlc", [])) + list(game.get("tests", []))
+    """Every uploadable file of a game: backport builds, DLC packs, fixes, test builds."""
+    return (list(game.get("builds", [])) + list(game.get("dlc", [])) + list(game.get("fixes", []))
+            + list(game.get("tests", [])))
 
 # "FW 4xx PPSA28502 Pure Pool Pro (01.011.000) backport files.zip"
 NAME_RE = re.compile(
@@ -108,13 +111,14 @@ def load_games():
 
 def new_game(gid: str, title: str):
     return {"id": gid, "title": title, "region": "", "publisher": "", "notes": "",
-            "builds": [], "dlc": [], "tests": []}
+            "builds": [], "dlc": [], "fixes": [], "tests": []}
 
 
 def save_games(data):
     for g in data["games"]:
         g.setdefault("builds", [])
         g.setdefault("dlc", [])
+        g.setdefault("fixes", [])
         g.setdefault("tests", [])
     data["games"].sort(key=lambda g: g["title"].casefold())
     save_json(GAMES_PATH, data)

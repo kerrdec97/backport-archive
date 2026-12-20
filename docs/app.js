@@ -132,9 +132,9 @@
   const GENRE_MERGE = { "Simulator": "Simulation", "シミュレーション": "Simulation", "アドベンチャー": "Adventure" };
   function open(data) {
     state.games = data.games.map((g) => {
-      g.builds = g.builds || []; g.tests = g.tests || []; g.dlc = g.dlc || []; g.details = g.details || {};
+      g.builds = g.builds || []; g.tests = g.tests || []; g.dlc = g.dlc || []; g.fixes = g.fixes || []; g.details = g.details || {};
       g.versions = g.versions && g.versions.length ? g.versions : [{ id: g.id, region: g.region, title: "" }];
-      const items = [...g.builds, ...g.dlc, ...g.tests];
+      const items = [...g.builds, ...g.dlc, ...g.fixes, ...g.tests];
       const genres = [...new Set((g.details.genres || []).map((x) => GENRE_MERGE[x] || x))];
       return {
         ...g, genres,
@@ -455,7 +455,7 @@
     const actions = [linked(x) ? `<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer" title="Opens the LinkVault page: pick VikingFile or another host there">${icon("download")}LinkVault</a>` : `<span class="not-up">Link coming soon</span>`];
     if (kind === "test") actions.push(`<button class="btn btn-sm" data-result="${i}">Send test result</button>`);
     return `<div class="dl-row"><div style="min-width:0"><div class="dl-file">${esc(x.file)}</div>
-      <div class="dl-meta">${meta}</div>${kind === "test" && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
+      <div class="dl-meta">${meta}</div>${(kind === "test" || kind === "fix") && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
       ${kind !== "test" && (x.tested || []).length ? `<div class="dl-meta">Tested: ${testedText(x)}</div>` : ""}</div>
       <div class="dl-actions">${actions.join("")}</div></div>`;
   }
@@ -506,7 +506,7 @@
     const facts = [
       ["Title ID", g.versions.map((v) => v.id).join(", ")], ["Region", g.versions.length > 1 ? [...new Set(g.versions.map((v) => v.region).filter(Boolean))].join(", ") : g.region],
       ["Publisher", d.publisher || g.publisher], ["Game version", g._version], ["Released", d.release],
-      ["Builds", g.builds.length ? String(g.builds.length) : ""], ["DLC packs", g.dlc.length ? String(g.dlc.length) : ""],
+      ["Builds", g.builds.length ? String(g.builds.length) : ""], ["Fixes", g.fixes.length ? String(g.fixes.length) : ""], ["DLC packs", g.dlc.length ? String(g.dlc.length) : ""],
       ["Total size", size(g._size)], ["Last added", g._newest.slice(0, 10)],
     ].filter(([, v]) => v && v !== "—");
     const hl = [["Main story", d.hltb_main], ["Main + extras", d.hltb_plus], ["Completionist", d.hltb_100]];
@@ -534,6 +534,7 @@
             ${g.genres.length ? `<div class="genres">${g.genres.map((x) => `<a class="genre" href="#/library?genre=${encodeURIComponent(x)}">${esc(x)}</a>`).join("")}</div>` : ""}
             <div class="g-actions">
               ${g.builds.length ? `<a class="btn btn-primary btn-lg" href="#downloads" data-jump="downloads">${icon("download")}Downloads</a>` : ""}
+              ${g.fixes.length ? `<a class="btn btn-lg" href="#fixes" data-jump="fixes">${icon("download")}Fixes</a>` : ""}
               ${g.dlc.length ? `<a class="btn btn-lg" href="#dlc" data-jump="dlc">${icon("dlc")}DLC</a>` : ""}
               ${g.tests.length ? `<a class="btn btn-lg btn-hot-outline" href="#testing" data-jump="testing">${icon("flask")}Help test</a>` : ""}
               <button class="btn btn-lg btn-ghost" data-report>${icon("flag")}Report an issue</button>
@@ -554,6 +555,13 @@
           ${g.builds.length ? `<section class="g-section" id="downloads"><h2>Downloads <span class="count">${plural(g.builds.length, "build")}</span></h2>
             ${downloadsHTML(g)}
             <p class="notice" style="margin-top:12px">${icon("info")}<span>Each download opens its <b>LinkVault</b> page, where you pick VikingFile or another mirror. Check the SHA-256 after downloading. Something wrong? See <a class="text-link" href="#/report">how to report it</a>.</span></p>
+          </section>` : ""}
+
+          ${g.fixes.length ? `<section class="g-section" id="fixes"><h2>Fixes <span class="count">${plural(g.fixes.length, "fix", "fixes")}</span></h2>
+            <div class="dl-group">${g.fixes.map((x, i) => `<div class="dl-head" style="border-top:${i ? "1px solid var(--line)" : "0"}">
+              <span class="badge plain">FIX</span>
+              <div class="dl-head-text"><b>${esc(x.label || "Fix")}</b><span>An extra fix for this game. Read its note before you use it.</span></div>
+              ${x.status ? `<span class="status ${statusClass(x.status)}">${esc(x.status)}</span>` : ""}</div>${downloadRow(x, g, "fix")}`).join("")}</div>
           </section>` : ""}
 
           ${safeUrl(d.trailer) || shots.length ? `<section class="g-section"><h2>Trailer and screenshots</h2><div class="media">

@@ -52,7 +52,7 @@ def published_files(password):
         data = json.loads(AESGCM(key).decrypt(b(blob["iv"]), b(blob["data"]), None))
     except Exception:
         return None, ""
-    files = {x["file"] for g in data["games"] for k in ("builds", "dlc", "tests")
+    files = {x["file"] for g in data["games"] for k in ("builds", "dlc", "fixes", "tests")
              for x in g.get(k, []) if x.get("vault")}
     return files, data.get("built", "")
 
@@ -91,7 +91,8 @@ def main():
         v = vaults.get(g["id"])
         vault_ok = bool(v) and v.get("sig") == hashlib.sha1("\n".join(links).encode()).hexdigest()
         items = []
-        for kind, rows in (("build", g["builds"]), ("dlc", g.get("dlc", [])), ("test", g.get("tests", []))):
+        for kind, rows in (("build", g["builds"]), ("dlc", g.get("dlc", [])), ("fix", g.get("fixes", [])),
+                           ("test", g.get("tests", []))):
             for x in rows:
                 local = x.get("local_path", "")
                 on_disk = bool(local) and Path(local).exists()
@@ -104,7 +105,7 @@ def main():
                 else:
                     state = "published"
                 items.append({
-                    "file": x["file"], "kind": kind, "tier": x.get("tier", ""),
+                    "file": x["file"], "kind": kind, "tier": "Fix" if kind == "fix" else x.get("tier", ""),
                     "label": x.get("label", ""), "version": x.get("version", ""),
                     "size": x.get("size", 0), "added": x.get("added", ""),
                     "local_path": local, "on_disk": on_disk, "state": state,
@@ -124,6 +125,7 @@ def main():
             "backport_dirs": cfg.get("backport_dirs", []),
             "dlc_dirs": cfg.get("dlc_dirs", []),
             "test_dirs": cfg.get("test_dirs", []),
+            "fix_dirs": cfg.get("fix_dirs", []),
         },
         "site": {
             "url": site_url(), "built": built, "readable": pub is not None,

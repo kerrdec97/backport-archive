@@ -10,6 +10,10 @@ DLC: each sub-folder of a "dlc_dirs" folder, named like
 is packed into one ZIP in private/dlc_zips (the file that gets uploaded).
 A ZIP placed directly in a dlc_dirs folder is used as it is, if its name
 holds the title ID (for example "PPSA34299_WWE2K26 DLC_UNLOCK_ALL.zip").
+Fixes: a ZIP in a "fix_dirs" folder, named like
+  PPSA01547 Grand Theft Auto VI (01.003.001) Please Wait fix.zip
+is a confirmed fix that goes with that game's backport. A text file next to it
+whose name starts with the ZIP's name ("... Please Wait fix notes.txt") is shown as its note.
 
 Existing links and notes are kept. Files that have gone from the drive stay
 in the list: that is the point of the archive.
@@ -43,6 +47,7 @@ def get_game(data, idx, gid, title):
         data["games"].append(game)
         idx[gid] = game
     game.setdefault("dlc", [])
+    game.setdefault("fixes", [])
     return game
 
 
@@ -232,6 +237,21 @@ def add_test_zip(data, idx, path: Path) -> str:
     return r
 
 
+def add_fix_zip(data, idx, path: Path) -> str:
+    """A confirmed fix for a game (not a backport build): its own section on the game's page."""
+    info = parse_test_name(path.name, idx)
+    if not info:
+        return "skip"
+    gid, title, ver, label = info
+    game = get_game(data, idx, gid, title)
+    side = sorted(path.parent.glob(path.stem + "*.txt"))
+    notes = side[0].read_text(encoding="utf-8", errors="replace").strip()[:1500] if side else ""
+    r = upsert(game["fixes"], path, {"version": ver, "label": label, "notes": notes})
+    item = next(d for d in game["fixes"] if d["file"] == path.name)
+    item.setdefault("status", "Confirmed working")
+    return r
+
+
 def main():
     cfg = load_config()
     with ListLock():
@@ -267,6 +287,9 @@ def scan(cfg):
                     jobs.append((add_test_folder, p))
                 elif p.suffix.lower() == ".zip":
                     jobs.append((add_test_zip, p))
+        for d in map(Path, cfg.get("fix_dirs", [])):
+            d.mkdir(parents=True, exist_ok=True)
+            jobs += [(add_fix_zip, p) for p in sorted(d.iterdir()) if p.is_file() and p.suffix.lower() == ".zip"]
     if not jobs:
         fail("nothing to scan")
     counts = {"new": 0, "changed": 0, "same": 0, "skip": 0}
@@ -284,10 +307,11 @@ def scan(cfg):
     builds = [b for g in data["games"] for b in g["builds"]]
     dlc = [d for g in data["games"] for d in g["dlc"]]
     tests = [d for g in data["games"] for d in g.get("tests", [])]
-    total = sum(x["size"] for x in builds + dlc + tests)
+    fixes = [d for g in data["games"] for d in g.get("fixes", [])]
+    total = sum(x["size"] for x in builds + dlc + tests + fixes)
     print(f"\n{counts['new']} new, {counts['changed']} changed, {counts['same']} unchanged, "
           f"{counts['skip']} skipped. Archive: {len(data['games'])} games, {len(builds)} backports, "
-          f"{len(dlc)} DLC packs, {len(tests)} test builds, {human_size(total)}.")
+          f"{len(dlc)} DLC packs, {len(fixes)} fix{"" if len(fixes) == 1 else "es"}, {len(tests)} test builds, {human_size(total)}.")
 
 
 if __name__ == "__main__":
