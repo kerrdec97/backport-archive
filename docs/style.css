@@ -558,6 +558,16 @@ a.genre:hover { color: var(--text); border-color: #3a4a66; }
 .test-card { border-color: var(--hot-line); }
 .notice.hot { border-color: var(--hot-line); background: var(--hot-soft); }
 .notice.hot .ic { color: var(--hot); }
+.pro-round { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 22px; padding: 22px 24px; margin-bottom: 18px; border-color: var(--hot-line); }
+.pro-round h2 { font-size: 20px; margin: 4px 0 8px; }
+.pro-round p { color: var(--text-2); line-height: 1.55; margin: 0 0 10px; }
+.pro-round b { color: var(--text); }
+.pro-round-list { margin: 0; padding-left: 18px; color: var(--text-2); line-height: 1.55; display: grid; gap: 4px; }
+.pro-round-box { align-self: start; display: grid; gap: 10px; padding: 16px; border: 1px solid var(--hot-line); border-radius: var(--radius); background: var(--hot-soft); font-size: 13px; color: var(--text-2); }
+.pro-round-box > b { font-size: 15px; }
+.test-find { margin-bottom: 14px; max-width: 420px; }
+.test-card[hidden] { display: none; }
+@media (max-width: 860px) { .pro-round { grid-template-columns: 1fr; } }
 
 /* ---------- support note ---------- */
 .support { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }

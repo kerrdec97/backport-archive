@@ -620,6 +620,7 @@
   VIEWS.testing = () => {
     setTitle("Testing");
     const rows = testRows();
+    const proN = rows.filter((r) => /pro/i.test(r.x.target)).length;
     const step = (n, title, text) => `<div class="test-step"><span class="howto-n hot">${n}</span><div><b>${title}</b><span>${text}</span></div></div>`;
     $("#view").innerHTML = `
       <section class="test-hero">
@@ -631,7 +632,21 @@
           ${step(3, "Send your result", "Press <b>Send test result</b>: worked or not, your console and firmware.")}
         </div>
       </section>
-      ${rows.length ? `<div class="stack">${rows.map((r) => { const { g, x } = r; return `<article class="panel item-card test-card">
+      ${proN > 3 ? `<section class="panel pro-round">
+        <div class="pro-round-text"><span class="eyebrow hot">PS5 Pro testing round · December 2026</span>
+          <h2>I've changed how PS5 Pro builds are made</h2>
+          <p>Until now a Pro build only told the game's main file that it was running on a PS5 Pro. The new method makes every game file and the graphics library give the same answer, so Pro modes and PSSR should stay available. <b>${plural(proN, "PS5 Pro build")}</b> below ${proN === 1 ? "was" : "were"} remade this way, and <b>none of them has been run on a PS5 Pro yet</b>.</p>
+          <ul class="pro-round-list">
+            <li><b>Who can test:</b> anyone with a PS5 Pro on firmware 9.00 or later. On a base PS5 or Slim, use the normal build on the game's page instead.</li>
+            <li><b>What to check:</b> the game starts and plays, and its Pro graphics options or sharper image are there.</li>
+            <li><b>How to tell me:</b> press <b>Send test result</b> on the build you tried, or use the feedback box here. A "does not work" is just as useful as a "works".</li>
+          </ul></div>
+        <div class="pro-round-box"><b>Give feedback</b><span>Tell me which game you tried and how it went. It takes a minute and goes straight to me.</span>
+          <button class="btn btn-hot" data-open-form="result">${icon("flask")}Send feedback</button>
+          <a class="text-link" href="#/report">How to capture a log if it fails</a></div>
+      </section>` : ""}
+      ${rows.length > 8 ? `<label class="search test-find">${icon("search")}<input id="test-q" type="search" placeholder="Find a game in the test list" autocomplete="off"></label>` : ""}
+      ${rows.length ? `<div class="stack" id="test-list">${rows.map((r) => { const { g, x } = r; return `<article class="panel item-card test-card" data-find="${esc((g.title + " " + (x.pid || g.id)).toLowerCase())}">
         <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
         <div class="item-body"><div class="hero-badges">${testBadge(x)}<span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
           <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
@@ -640,6 +655,8 @@
         <div class="item-actions">${testActions(r)}</div></article>`; }).join("")}</div>`
         : emptyHTML("flask", "No test builds right now", `New fixes that need testing, like PS5 Pro builds, show up here. Follow on <a href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> to hear when one goes up.`)}
       <p class="notice" style="margin-top:16px">${icon("info")}<span>If a test build fails, a log makes the next attempt much more likely to work. See <a class="text-link" href="#/report">how to capture one</a>.</span></p>`;
+    const tq = $("#test-q");
+    if (tq) tq.addEventListener("input", () => { const q = tq.value.trim().toLowerCase(); $$("#test-list .test-card").forEach((c) => { c.hidden = !!q && !c.dataset.find.includes(q); }); });
   };
 
   // ---------- tools ----------
