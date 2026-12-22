@@ -647,6 +647,30 @@ code { font-family: var(--mono); font-size: 12.5px; background: var(--bg-2); bor
 .f-sent { margin-top: 16px; padding: 12px 14px; border-radius: var(--radius); border: 1px solid rgba(57,201,138,.4); background: rgba(57,201,138,.1); font-size: 14px; line-height: 1.5; }
 .f-out pre { white-space: pre-wrap; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font: 12.5px var(--mono); max-height: 200px; overflow: auto; margin: 0; }
 
+/* attached files */
+.f-grid label.f-drop { position: relative; display: grid; gap: 4px; justify-items: center; padding: 16px 12px; border: 1px dashed var(--line-2); border-radius: var(--radius); background: var(--bg-2); font-size: 14px; font-weight: 400; text-align: center; cursor: pointer; }
+.f-drop:hover, .f-drop.over, .f-drop:focus-within { border-color: var(--accent); background: rgba(47, 123, 245, .1); }
+.f-drop b { color: var(--accent-hi); }
+.f-drop small { color: var(--muted); font-size: 12px; }
+.f-grid .f-drop input[type=file] { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.f-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.f-files:empty { display: none; }
+.f-files li { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 6px 4px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--bg-2); font-size: 13px; font-weight: 400; }
+.f-files .fn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.f-files .fs { color: var(--muted); font-size: 12px; white-space: nowrap; padding-right: 6px; }
+.f-files .icon-btn { width: 28px; height: 28px; }
+.f-files .ok .fs { color: #39c98a; }
+.f-files .bad .fs { color: var(--warn); }
+
+/* site notice */
+.news { display: flex; align-items: center; gap: 12px; margin: 16px clamp(16px, 3vw, 32px) 0; padding: 12px 14px; border: 1px solid rgba(47, 123, 245, .45); border-radius: var(--radius); background: rgba(47, 123, 245, .1); color: var(--text-2); font-size: 13.5px; line-height: 1.5; }
+.news[hidden] { display: none; }
+.news p { flex: 1; margin: 0; }
+.news b { color: var(--text); }
+.news > .ic { color: var(--accent-hi); flex: none; }
+.news .btn, .news .icon-btn { flex: none; }
+@media (max-width: 640px) { .news { flex-wrap: wrap; } .news p { flex: 1 1 75%; } }
+
 /* lightbox */
 .lightbox { position: fixed; inset: 0; z-index: 70; background: rgba(3, 5, 9, .94); display: grid; place-items: center; padding: 50px 70px; }
 .lightbox img { max-width: 100%; max-height: calc(100vh - 100px); border-radius: var(--radius); }

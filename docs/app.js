@@ -7,8 +7,9 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const KEY_STORE = "bpa.key.v1";
   const VIEW_STORE = "bpa.view.v1";
+  const NEWS_STORE = "bpa.news.attachments";
   const TELEGRAM = "https://t.me/deckerr977";
-  const INBOX = "https://backport-inbox.kerrdec97.workers.dev/submit";
+  const INBOX = "https://backport-inbox.kerrdec97.workers.dev";
   const TURNSTILE_SITEKEY = "0x4AAAAAAG4ec4ElqkbJV3ab";
   const DISCORD = "scottish_deckerr";
   const KOFI = "https://ko-fi.com/deckerr97";
@@ -630,13 +631,13 @@
         <div class="test-steps">
           ${step(1, "Download", "Open the build's LinkVault page and pick a mirror.")}
           ${step(2, "Try it", "Install it and play past the point the notes mention.")}
-          ${step(3, "Send your result", "Press <b>Send test result</b>: worked or not, your console and firmware.")}
+          ${step(3, "Send your result", "Press <b>Send test result</b>: worked or not, your console and firmware. Attach your logs if it failed.")}
         </div>
       </section>
       ${proN > 3 ? `<section class="panel pro-round">
         <div class="pro-round-text"><span class="eyebrow hot">PS5 Pro testing round · December 2026</span>
           <h2>I've changed how PS5 Pro builds are made</h2>
-          <p>Until now a Pro build only told the game's main file that it was running on a PS5 Pro. The new method makes every game file and the graphics library give the same answer, so Pro modes and PSSR should stay available. <b>${plural(proN, "PS5 Pro build")}</b> below ${proN === 1 ? "was" : "were"} remade this way, and <b>none of them has been run on a PS5 Pro yet</b>.</p>
+          <p>Until now a Pro build only told the game's main file that it was running on a PS5 Pro. The new method makes every game file and the graphics library give the same answer, so Pro modes and PSSR should stay available. <b>${plural(proN, "PS5 Pro build")}</b> below ${proN === 1 ? "was" : "were"} remade this way, and <b>most of them still need someone with a PS5 Pro to try them</b>.</p>
           <ul class="pro-round-list">
             <li><b>Who can test:</b> anyone with a PS5 Pro on firmware 9.00 or later. On a base PS5 or Slim, use the normal build on the game's page instead.</li>
             <li><b>What to check:</b> the game starts and plays, and its Pro graphics options or sharper image are there.</li>
@@ -772,8 +773,8 @@
         <div class="g-main">
           <section class="g-section"><h2>Where to report</h2>
             <div class="where">
-              <div class="panel where-card"><span class="quick-icon">${icon("tg")}</span><div><b>Telegram or Discord</b>
-                <p>Fill in the report form, paste the message to me and send your log files in the same chat. Private between you and me.</p>
+              <div class="panel where-card"><span class="quick-icon">${icon("flag")}</span><div><b>Right here</b>
+                <p>Fill in the report form, attach your log files and press <b>Send privately</b>. No account needed. Only I get it.</p>
                 <button class="btn btn-primary btn-sm" data-open-form="report">${icon("flag")}Report an issue</button></div></div>
               <div class="panel where-card"><span class="quick-icon">${icon("github")}</span><div><b>GitHub issue form</b>
                 <p>The PS5 Backport GUI form asks for each detail and log step by step. Needs a free GitHub account; issues there are public, so check your logs for anything personal first.</p>
@@ -815,9 +816,9 @@
 
           <section class="g-section"><h2>4. Send it</h2>
             <ol class="howto">
-              ${step(1, "Fill in the report form", `<p>Press <b>Report an issue</b> (or <b>Send test result</b> on a test build) and tick the logs you have. The form copies a ready-made message.</p>`)}
-              ${step(2, "Paste it to me", `<p>Paste it on <a class="text-link" href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer">Telegram @deckerr977</a> or Discord <b>scottish_deckerr</b>. Or use the <a class="text-link" href="${GUI_ISSUE}" target="_blank" rel="noopener noreferrer">GitHub issue form</a> instead.</p>`)}
-              ${step(3, "Attach the files in the same chat", `<p>Send the log ZIPs and screenshots as files in that chat. Only I can see a private chat; nothing is posted on this site.</p>`)}
+              ${step(1, "Fill in the report form", `<p>Press <b>Report an issue</b> (or <b>Send test result</b> on a test build) and fill in what you know.</p>`)}
+              ${step(2, "Attach your files", `<p>Choose or drop your log ZIPs, crash dumps, screenshots or a short video. Up to 5 files.</p>`)}
+              ${step(3, "Send privately", `<p>Press <b>Send privately</b> and keep the page open until every file says Sent. Nothing is posted on this site. If a file won't upload, send it on <a class="text-link" href="https://t.me/deckerr977" target="_blank" rel="noopener noreferrer">Telegram @deckerr977</a> or Discord <b>scottish_deckerr</b> with your reference number.</p>`)}
             </ol>
           </section>
         </div>
@@ -906,6 +907,14 @@
   }
   function closeLightbox() { $("#lightbox").hidden = true; $("#lb-img").removeAttribute("src"); document.body.style.overflow = ""; }
 
+  // ---------- site notice: forms take files now (22 Dec 2026) ----------
+  function showNews() {
+    const el = $("#news"); if (!el) return;
+    el.hidden = localStorage.getItem(NEWS_STORE) === "off";
+    $("[data-news-close]", el).onclick = () => { localStorage.setItem(NEWS_STORE, "off"); el.hidden = true; };
+    $("[data-news-report]", el).onclick = () => openForm("report");
+  }
+
   // ---------- message forms ----------
   const CONSOLES = { pick: ["PS5", "PS5 Pro"] };
   const SYMPTOMS = { pick: ["Crashes", "Black screen or freeze", "Stuck on a menu", "No sound", "Other"] };
@@ -926,24 +935,93 @@
       head: "DLC REQUEST",
     },
     report: {
-      title: "Report an issue", sub: "Something not working? Tell me what happened, on which console, and send your logs.", github: true,
+      title: "Report an issue", sub: "Something not working? Tell me what happened and on which console, and attach your logs.", github: true,
       guide: true, files: true,
       fields: [["game", "Game", "text", true, "full"], ["build", "Which build", "builds", false, "full"], ["fw", "Your firmware", "text", true],
         ["console", "Your console", CONSOLES, true], ["symptom", "What does it do", SYMPTOMS, true, "full"],
         ["what", "What happened (when it happens, what you did just before)", "area", true, "full"],
-        ["logs", "Logs I'm sending", LOGS, false, "full"]],
+        ["logs", "What I'm attaching", LOGS, false, "full"]],
       head: "ISSUE REPORT",
     },
     result: {
-      title: "Send a test result", sub: "Thanks for testing! Tell me how it went.",
+      title: "Send a test result", sub: "Thanks for testing! Tell me how it went. If it failed, please attach your logs.",
       fields: [["game", "Game", "text", true, "full"], ["build", "Test build", "text", true, "full"],
         ["result", "Result", { pick: ["Works", "Partly works", "Does not work"] }, true, "full"], ["console", "Your console", CONSOLES],
         ["fw", "Your firmware", "text", true], ["notes", "Details (what you tried, where it failed)", "area", false, "full"],
-        ["logs", "Logs I'm sending (if it failed)", LOGS, false, "full"]],
+        ["logs", "What I'm attaching (if it failed)", LOGS, false, "full"]],
       guide: true, files: true,
       head: "TEST RESULT",
     },
   };
+  // Attached files go from the browser straight to my VikingFile account; the relay only hands out the addresses.
+  const FILE_EXT = /\.(zip|7z|rar|gz|txt|log|json|prosperodmp|orbisdmp|png|jpe?g|webp|heic|mp4|mov|webm)$/i;
+  const MAX_FILES = 5, FILE_MAX = 2 * 1024 ** 3;
+  let attached = [], sending = false;
+  function addFiles(list) {
+    if (sending) return;
+    for (const f of list) {
+      if (!FILE_EXT.test(f.name)) { toast(`${f.name}: only ZIPs, logs, dumps, screenshots and videos can be attached.`, 5000); continue; }
+      if (!f.size) { toast(`${f.name} is empty.`, 4000); continue; }
+      if (f.size > FILE_MAX) { toast(`${f.name} is over 2 GB.`, 4000); continue; }
+      if (attached.some((a) => a.file.name === f.name && a.file.size === f.size)) continue;
+      if (attached.length >= MAX_FILES) { toast(`You can attach up to ${MAX_FILES} files.`, 4000); break; }
+      attached.push({ file: f, state: "" });
+    }
+    drawFiles();
+  }
+  function drawFiles() {
+    const ul = $("#f-filelist"); if (!ul) return;
+    ul.innerHTML = attached.map((a, i) => `<li class="${a.cls || ""}"><span class="fn">${esc(a.file.name)}</span><span class="fs">${esc(a.state || size(a.file.size))}</span>${
+      sending || a.cls === "ok" ? "" : `<button type="button" class="icon-btn" data-unattach="${i}" aria-label="Remove ${esc(a.file.name)}">${icon("x")}</button>`}</li>`).join("");
+  }
+  async function relay(path, body) {
+    const r = await fetch(INBOX + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || "Could not send it right now.");
+    return j;
+  }
+  const putPart = (url, blob, onProgress) => new Promise((ok, no) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", url);
+    x.upload.onprogress = (e) => onProgress(e.loaded);
+    x.onload = () => { const tag = x.getResponseHeader("ETag"); x.status >= 200 && x.status < 300 && tag ? ok(tag) : no(new Error("upload " + x.status)); };
+    x.onerror = x.ontimeout = () => no(new Error("upload failed"));
+    x.send(blob);
+  });
+  async function uploadFile(a, id, ticket) {
+    const f = a.file, s = await relay("/slot", { ticket, id }), etags = [];
+    let sent = 0, shown = -1;
+    const show = (n) => { const p = Math.min(100, Math.floor((n / f.size) * 100)); if (p !== shown) { shown = p; a.state = `Uploading ${p}%`; drawFiles(); } };
+    for (const [i, url] of s.urls.entries()) {
+      const blob = f.slice(i * s.partSize, (i + 1) * s.partSize);
+      for (let t = 1; ; t++) {
+        try { etags.push(await putPart(url, blob, (n) => show(sent + n))); break; }
+        catch (err) { if (t === 3) throw err; await new Promise((r) => setTimeout(r, 1500 * t)); }
+      }
+      sent += blob.size; show(sent);
+    }
+    return { id, slot: s.slot, etags };
+  }
+  // Uploads what is attached; returns the names that did not make it.
+  async function uploadAll(j) {
+    const list = attached, done = [];
+    for (const [i, a] of list.entries()) {
+      try { a.state = "Uploading 0%"; drawFiles(); done.push(await uploadFile(a, j.files[i], j.ticket)); a.state = "Finishing"; }
+      catch { a.state = "Did not upload"; a.cls = "bad"; }
+      drawFiles();
+    }
+    let missed = list.filter((a) => a.cls === "bad").map((a) => a.file.name);
+    if (done.length) {
+      let failed = null;
+      try { failed = (await relay("/done", { ticket: j.ticket, files: done })).failed.length; } catch { failed = -1; }
+      // The relay names files in its own spelling, so only its count is compared.
+      if (failed === -1 || failed > missed.length) { list.forEach((a) => { if (a.cls !== "bad") { a.state = "Not confirmed"; a.cls = "bad"; } }); missed = list.map((a) => a.file.name); }
+      else list.forEach((a) => { if (a.cls !== "bad") { a.state = "Sent"; a.cls = "ok"; } });
+    }
+    drawFiles();
+    return missed;
+  }
+  window.addEventListener("beforeunload", (e) => { if (sending) e.preventDefault(); });
   let formType = "request";
   let lastFocus = null;
   function openForm(type, preset = {}) {
@@ -971,7 +1049,12 @@
         input = files.length ? `<select name="${name}"><option value="">Not sure</option>${files.map((o) => `<option>${esc(o)}</option>`).join("")}</select>` : `<input name="${name}" type="text">`;
       } else input = `<input name="${name}" type="text" ${r} placeholder="${esc(HINTS[name] || "")}">`;
       return `<label class="${cls || ""}">${esc(label)}${req ? " *" : ""}${input}</label>`;
-    }).join("");
+    }).join("") + (f.files ? `<div class="field full"><span>Attach files</span>
+      <label class="f-drop" id="f-drop"><input type="file" id="f-file" multiple accept=".zip,.7z,.rar,.gz,.txt,.log,.json,.prosperodmp,.orbisdmp,.png,.jpg,.jpeg,.webp,.heic,.mp4,.mov,.webm">
+        <span><b>Choose files</b> or drop them here</span><small>Log ZIPs, crash dumps, screenshots or a video. Up to ${MAX_FILES} files, 2 GB each.</small></label>
+      <ul class="f-files" id="f-filelist"></ul></div>` : "");
+    attached = [];
+    $("#f-privacy").textContent = f.files ? "Only I get the links to what you attach. Files are kept in my VikingFile account." : "Only I can read what you send.";
     for (const [k, v] of Object.entries(preset)) {
       const radio = v && $$(`#f-fields input[type=radio][name="${k}"]`).find((el) => el.value === v);
       if (radio) { radio.checked = true; continue; }
@@ -979,7 +1062,7 @@
     }
     $("#form-modal").hidden = false; document.body.style.overflow = "hidden";
     renderHuman();
-    const first = $$("#f-fields input:not([type=radio]), #f-fields select, #f-fields textarea").find((el) => !el.value);
+    const first = $$("#f-fields input:not([type=radio]):not([type=file]), #f-fields select, #f-fields textarea").find((el) => !el.value);
     (first || $("#f-fields input"))?.focus();
   }
   let tsWidget = null;
@@ -1009,20 +1092,27 @@
     if (!token) { toast("Please tick the \"verify you're human\" box first."); return; }
     const btn = $("#f-send"); btn.disabled = true;
     try {
-      const r = await fetch(INBOX, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: formType, fields: composeFields(), turnstile: token }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.ok) throw new Error(j.error || "Could not send it right now.");
+      const msg = { type: formType, fields: composeFields(), turnstile: token };
+      if (attached.length) msg.files = attached.map((a) => ({ name: a.file.name, size: a.file.size }));
+      sending = attached.length > 0; drawFiles();
+      const j = await relay("/submit", msg);
+      const missed = attached.length ? await uploadAll(j) : [];
+      sending = false; drawFiles();
       const box = $("#f-sent");
-      box.innerHTML = `<b>Sent. Thank you!</b> Your reference is <b>#${esc(String(j.ref))}</b>.` + (f.files
-        ? ` If you have log ZIPs or screenshots, send them to me on <a class="text-link" href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> or Discord (${esc(DISCORD)}) and mention #${esc(String(j.ref))}.` : "");
+      box.innerHTML = `<b>Sent. Thank you!</b> Your reference is <b>#${esc(String(j.ref))}</b>.` + (missed.length
+        ? ` Your message arrived, but ${missed.length === 1 ? "this file" : "these files"} did not: ${esc(missed.join(", "))}. Please send ${missed.length === 1 ? "it" : "them"} on <a class="text-link" href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> or Discord (${esc(DISCORD)}) and mention #${esc(String(j.ref))}.`
+        : attached.length ? ` ${plural(attached.length, "file")} attached.` : "");
       box.hidden = false; box.scrollIntoView({ block: "nearest" });
       toast("Sent. Thank you!");
     } catch (err) {
-      btn.disabled = false;
+      btn.disabled = false; sending = false; drawFiles();
       toast((err && err.message ? err.message : "Could not send it.") + " You can copy it for Telegram or Discord instead.", 5000);
     } finally { if (tsWidget !== null) turnstile.reset(tsWidget); }
   }
-  function closeForm() { $("#form-modal").hidden = true; document.body.style.overflow = ""; lastFocus?.focus?.(); }
+  function closeForm() {
+    if (sending) { toast("Your files are still uploading. Please wait for them to finish.", 4000); return; }
+    $("#form-modal").hidden = true; document.body.style.overflow = ""; lastFocus?.focus?.();
+  }
   function composeMessage() {
     const f = FORMS[formType];
     const lines = [`[${f.head}]`];
@@ -1104,6 +1194,14 @@
     $$("[data-form]").forEach((b) => b.addEventListener("click", () => { closeDrawer(); openForm(b.dataset.form); }));
     $$("[data-fclose]").forEach((el) => el.addEventListener("click", closeForm));
     $("#f-sub").addEventListener("click", (e) => { if (e.target.closest("[data-fclose]")) { closeForm(); clickNav = true; } });
+    const fields = $("#f-fields");
+    fields.addEventListener("change", (e) => { if (e.target.id === "f-file") { addFiles([...e.target.files]); e.target.value = ""; } });
+    fields.addEventListener("click", (e) => { const b = e.target.closest("[data-unattach]"); if (b && !sending) { attached.splice(+b.dataset.unattach, 1); drawFiles(); } });
+    const card = $("#msg-form"), hasFiles = (e) => FORMS[formType].files && [...(e.dataTransfer?.types || [])].includes("Files");
+    ["dragenter", "dragover"].forEach((t) => card.addEventListener(t, (e) => { if (hasFiles(e)) { e.preventDefault(); $("#f-drop").classList.add("over"); } }));
+    ["dragleave", "drop"].forEach((t) => card.addEventListener(t, () => $("#f-drop")?.classList.remove("over")));
+    card.addEventListener("drop", (e) => { if (hasFiles(e)) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
+    showNews();
     let sendVia = "inbox";
     $$("[data-send]").forEach((b) => b.addEventListener("click", () => (sendVia = b.dataset.send)));
     $("#msg-form").addEventListener("submit", async (e) => {

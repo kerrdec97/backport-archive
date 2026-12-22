@@ -1,10 +1,17 @@
 // Backport Archive inbox relay (Cloudflare Worker).
 // The site's forms POST here; each message becomes an issue in the PRIVATE repo
-// kerrdec97/backport-inbox, which only the owner can see. Text only: no files are accepted.
+// kerrdec97/backport-inbox, which only the owner can see.
+//
+// Files: nothing is stored on Cloudflare. /submit returns a signed ticket for the files named in the
+// message, POST /slot gives the browser upload addresses for one of them, and the browser sends the file
+// straight to VikingFile. POST /done finishes the uploads in the owner's account and adds the links to
+// the private issue as a comment.
 //
 // Secrets (set with `wrangler secret put`, never in this file):
 //   GITHUB_TOKEN      fine-grained token: Issues read/write on kerrdec97/backport-inbox only
 //   TURNSTILE_SECRET  Cloudflare Turnstile secret key (the "verify you're human" check)
+//   UPLOAD_KEY        random key that signs the upload tickets
+//   VIKING_USER       VikingFile user hash, so files land in the owner's account (never sent to the browser)
 
 const REPO = "kerrdec97/backport-inbox";
 const ALLOWED_ORIGINS = ["https://kerrdec97.github.io", "http://localhost:8765", "http://localhost:8766"];
@@ -17,6 +24,11 @@ const TYPES = {
 const MAX_FIELDS = 20;
 const MAX_VALUE = 4000;
 const MAX_TOTAL = 12000;
+const MAX_FILES = 5;
+const FILE_MAX = 2 * 1024 * 1024 * 1024;
+const TICKET_MS = 6 * 3600 * 1000;
+const EXT = /\.(zip|7z|rar|gz|txt|log|json|prosperodmp|orbisdmp|png|jpe?g|webp|heic|mp4|mov|webm)$/i;
+const VIKING = "https://vikingfile.com/api";
 // A light per-instance limit on top of Turnstile: a few sends per address per 10 minutes.
 const WINDOW_MS = 10 * 60 * 1000;
 const PER_WINDOW = 5;
@@ -53,13 +65,108 @@ function limited(ip) {
   return hits.length > PER_WINDOW;
 }
 
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const hmacKey = (env) => crypto.subtle.importKey("raw", new TextEncoder().encode(env.UPLOAD_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+export async function sign(env, data) {
+  const body = new TextEncoder().encode(JSON.stringify(data));
+  return b64url(body) + "." + b64url(await crypto.subtle.sign("HMAC", await hmacKey(env), body));
+}
+async function unsign(env, token, kind) {
+  try {
+    const [b, sig] = String(token || "").split(".");
+    const body = unb64url(b);
+    if (!(await crypto.subtle.verify("HMAC", await hmacKey(env), unb64url(sig), body))) return null;
+    const data = JSON.parse(new TextDecoder().decode(body));
+    return data.kind === kind && data.exp > Date.now() ? data : null;
+  } catch { return null; }
+}
+const safeName = (s) => String(s || "").split(/[\\/]/).pop().replace(/[^A-Za-z0-9 ._()-]/g, "_").replace(/^\.+/, "").slice(-120);
+const human = (n) => (n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1024 / 1024).toFixed(1) + " MB");
+function readFiles(list) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || list.length > MAX_FILES) return null;
+  const out = [];
+  for (const f of list) {
+    const name = safeName(f?.name), size = f?.size;
+    if (!EXT.test(name) || !Number.isInteger(size) || size < 1 || size > FILE_MAX) return null;
+    out.push({ id: b64url(crypto.getRandomValues(new Uint8Array(18))), name, size });
+  }
+  return out;
+}
+function github(env, path, body) {
+  return fetch(`https://api.github.com/repos/${REPO}${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "backport-archive-inbox",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+}
+async function viking(path, fields) {
+  const r = await fetch(VIKING + path, { method: "POST", headers: { "User-Agent": "backport-archive/1.0" }, body: new URLSearchParams(fields) });
+  if (!r.ok) throw new Error("VikingFile " + r.status);
+  return r.json();
+}
+
+// Upload addresses for one file. The account hash stays here.
+async function slot(data, env, origin) {
+  const t = await unsign(env, data?.ticket, "ticket");
+  const f = t?.files.find((x) => x.id === data.id);
+  if (!f) return reply(origin, 403, { ok: false, error: "This upload is not allowed or has expired." });
+  try {
+    const v = await viking("/get-upload-url", { size: f.size });
+    return reply(origin, 200, {
+      ok: true, urls: v.urls, partSize: v.partSize,
+      slot: await sign(env, { kind: "slot", exp: t.exp, id: f.id, key: v.key, uploadId: v.uploadId, n: v.urls.length }),
+    });
+  } catch {
+    return reply(origin, 502, { ok: false, error: "The file host is not answering." });
+  }
+}
+async function done(data, env, origin) {
+  const t = await unsign(env, data?.ticket, "ticket");
+  const sent = Array.isArray(data?.files) ? data.files.slice(0, MAX_FILES) : [];
+  if (!t || !sent.length) return reply(origin, 403, { ok: false, error: "This upload is not allowed or has expired." });
+  const lines = [], failed = [];
+  for (const f of t.files) {
+    const s = sent.find((x) => x?.id === f.id);
+    try {
+      if (!s) throw new Error("not sent");
+      const v = await unsign(env, s.slot, "slot");
+      if (v?.id !== f.id || !Array.isArray(s.etags) || s.etags.length !== v.n) throw new Error("bad slot");
+      const fields = [["key", v.key], ["uploadId", v.uploadId], ["name", `Report ${t.issue} - ${f.name}`], ["user", env.VIKING_USER], ["path", "Backport reports"]];
+      s.etags.forEach((e, i) => fields.push([`parts[${i}][PartNumber]`, String(i + 1)], [`parts[${i}][ETag]`, String(e).slice(0, 100)]));
+      const r = await viking("/complete-upload", fields);
+      if (!/^https:\/\/(www\.)?vikingfile\.com\//.test(r.url || "")) throw new Error("no link");
+      lines.push(`- [${f.name}](${r.url}) (${human(f.size)})`);
+    } catch { failed.push(f.name); }
+  }
+  const body = [
+    lines.length ? `**Attached files**\n${lines.join("\n")}` : "",
+    failed.length ? `**Did not arrive:** ${failed.join(", ")}` : "",
+    lines.length ? "_From an unknown sender: scan before opening._" : "",
+  ].filter(Boolean).join("\n\n");
+  const gh = await github(env, `/issues/${t.issue}/comments`, { body });
+  if (!gh.ok) return reply(origin, 502, { ok: false, error: "The files arrived but could not be added to your message." });
+  return reply(origin, 200, { ok: true, saved: lines.length, failed });
+}
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
     const url = new URL(request.url);
-    if (request.method !== "POST" || url.pathname !== "/submit") return reply(origin, 404, { ok: false, error: "Not found" });
+    const post = request.method === "POST" && ["/submit", "/slot", "/done"].includes(url.pathname);
+    if (!post) return reply(origin, 404, { ok: false, error: "Not found" });
     if (!ALLOWED_ORIGINS.includes(origin)) return reply(origin, 403, { ok: false, error: "Not allowed" });
+    if (url.pathname !== "/submit") {
+      const data = await request.json().catch(() => null);
+      return url.pathname === "/slot" ? slot(data, env, origin) : done(data, env, origin);
+    }
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (limited(ip)) return reply(origin, 429, { ok: false, error: "Too many messages. Please wait a few minutes." });
 
@@ -73,6 +180,9 @@ export default {
     const type = TYPES[data?.type];
     const fields = Array.isArray(data?.fields) ? data.fields.slice(0, MAX_FIELDS) : [];
     if (!type || !fields.length) return reply(origin, 400, { ok: false, error: "Bad request" });
+
+    const files = readFiles(data.files);
+    if (!files) return reply(origin, 400, { ok: false, error: "One of the files can't be accepted." });
 
     // Turnstile: proves a person pressed Send.
     const form = new FormData();
@@ -103,22 +213,18 @@ export default {
       "",
       ...rows.map(([l, v]) => `**${l}**\n${v.split("\n").map((line) => "> " + line).join("\n")}\n`),
       "---",
-      "_Sent through the site's form. Any log files come separately on Telegram or Discord, quoting this issue number._",
+      files.length
+        ? `_Sent through the site's form with ${files.length} file(s): ${files.map((f) => f.name).join(", ")}. The links follow in a comment; no comment means the upload was not finished._`
+        : "_Sent through the site's form, with no files attached._",
     ].join("\n");
 
-    const gh = await fetch(`https://api.github.com/repos/${REPO}/issues`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "backport-archive-inbox",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ title, body, labels: [type.label] }),
-    });
+    const gh = await github(env, "/issues", { title, body, labels: [type.label] });
     if (!gh.ok) return reply(origin, 502, { ok: false, error: "Could not save the message. Please use Telegram or Discord instead." });
     const issue = await gh.json();
-    return reply(origin, 200, { ok: true, ref: issue.number });
+    if (!files.length) return reply(origin, 200, { ok: true, ref: issue.number });
+    return reply(origin, 200, {
+      ok: true, ref: issue.number, files: files.map((f) => f.id),
+      ticket: await sign(env, { kind: "ticket", exp: Date.now() + TICKET_MS, issue: issue.number, files }),
+    });
   },
 };
