@@ -22,7 +22,7 @@ from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_confi
                             load_json, save_json)
 
 ITERATIONS = 310_000
-PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault", "tested")
+PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault", "tested", "pssr")
 PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "added_at", "sha256", "vault", "tested")
 PUBLIC_TEST_KEYS = ("file", "version", "label", "target", "status", "notes", "contents", "size", "added", "added_at",
                     "sha256", "vault", "tested", "pssr")  # pssr: "yes" / "no", read from the build's own files

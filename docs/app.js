@@ -141,6 +141,7 @@
         ...g, genres,
         tiers: [...new Set(g.builds.map((b) => tierKey(b.tier)))].sort((a, b) => Object.keys(TIERS).indexOf(a) - Object.keys(TIERS).indexOf(b)),
         hasPro: g.builds.some((b) => tierKey(b.tier) === "pro"),
+        hasPssr: g.builds.some((b) => b.pssr === "yes"),
         _items: items,
         _search: fold([g.title, g.native, g.publisher, g.details.publisher, ...g.versions.map((v) => v.id + " " + v.title),
           genres.join(" "), items.map((x) => [x.version, x.label, x.file].join(" ")).join(" ")].join(" ")),
@@ -162,7 +163,8 @@
   }
   const gameOf = (id) => state.byId.get(String(id || "").toUpperCase());
   const testRows = () => state.games.flatMap((g) => g.tests.map((x, i) => ({ g, x, i }))).sort((a, b) => when(b.x).localeCompare(when(a.x)));
-  const testBadge = (x) => `<span class="badge hot">${/pro/i.test(x.target) ? "PS5 PRO TEST" : "NEEDS TESTING"}</span>${x.pssr === "yes" ? `<span class="badge pro" title="This game uses PSSR, the PS5 Pro's AI upscaler">USES PSSR</span>` : ""}`;
+  const pssrBadge = (text) => `<span class="badge pro" title="This game uses PSSR, the PS5 Pro's AI upscaler">${text}</span>`;
+  const testBadge = (x) => `<span class="badge hot">${/pro/i.test(x.target) ? "PS5 PRO TEST" : "NEEDS TESTING"}</span>${x.pssr === "yes" ? pssrBadge("USES PSSR") : ""}`;
   const testActions = ({ g, x, i }) => `${linked(x) ? `<a class="btn btn-hot btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}Download</a>` : `<span class="not-up">Link coming soon</span>`}
     <button class="btn btn-sm" data-test-result="${esc(g.id)}:${i}">Send test result</button>`;
 
@@ -190,7 +192,7 @@
   function gameBadges(g, mode) {
     if (mode === "dlc") return `<span class="badge dlc">DLC</span>`;
     if (mode === "testing") return [...new Set(g.tests.map((t) => (/pro/i.test(t.target) ? "PRO TEST" : "TESTING")))].map((t) => `<span class="badge hot">${t}</span>`).join("");
-    return g.tiers.map((k) => fwBadge(k)).join("") + (g.tests.length && mode !== "plain" ? `<span class="badge hot">TESTING</span>` : "");
+    return g.tiers.map((k) => fwBadge(k)).join("") + (g.hasPssr ? pssrBadge("PSSR") : "") + (g.tests.length && mode !== "plain" ? `<span class="badge hot">TESTING</span>` : "");
   }
   function cardHTML(g, opts = {}) {
     const extra = g.versions.length > 1 ? `<span class="more-ids" title="${esc(g.versions.map((v) => v.id).join(", "))}">+${g.versions.length - 1}</span>` : "";
@@ -384,6 +386,7 @@
     const fw = p.get("fw"), genre = p.get("genre"), type = p.get("type") || "all", links = p.get("links");
     let list = state.games.filter((g) => (type === "backports" ? g.builds.length : type === "dlc" ? g.dlc.length : type === "testing" ? g.tests.length : g._items.length));
     if (fw && TIERS[fw]) list = list.filter((g) => g.tiers.includes(fw));
+    if (p.get("pssr")) list = list.filter((g) => g.hasPssr);
     if (genre) list = list.filter((g) => g.genres.includes(genre));
     if (links === "missing") list = list.filter((g) => g._items.some((x) => !linked(x)));
     if (q) list = list.filter((g) => q.split(" ").every((w) => g._search.includes(w)));
@@ -412,6 +415,7 @@
     const chips = [];
     if (p.get("q")) chips.push(["q", `“${p.get("q")}”`]);
     if (fw) chips.push(["fw", TIERS[fw]?.name || fw]);
+    if (p.get("pssr")) chips.push(["pssr", "PSSR"]);
     if (p.get("genre")) chips.push(["genre", p.get("genre")]);
     if (type !== "all") chips.push(["type", TYPES[type]]);
     if (p.get("links")) chips.push(["links", "No link yet"]);
@@ -423,6 +427,7 @@
           <button data-set="fw=" class="${fw ? "" : "on"}"><span class="lg">All firmware</span><span class="sm">All</span></button>
           ${Object.entries(TIERS).map(([k, t]) => `<button data-set="fw=${k}" class="${t.cls} ${fw === k ? "on" : ""}"><span class="lg">${t.name}</span><span class="sm">${t.badge}</span></button>`).join("")}
         </div>
+        <div class="seg" role="group" aria-label="PSSR"><button data-set="pssr=${p.get("pssr") ? "" : "yes"}" class="pro ${p.get("pssr") ? "on" : ""}" aria-pressed="${!!p.get("pssr")}" title="Games with a PS5 Pro build that uses PSSR">PSSR</button></div>
         <select class="select" data-param="type" aria-label="Content type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${type === k ? "selected" : ""}>${v}</option>`).join("")}</select>
         <select class="select" data-param="genre" aria-label="Genre"><option value="">All genres</option>${genres.map((x) => `<option ${p.get("genre") === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
         ${missing ? `<select class="select" data-param="links" aria-label="Download links"><option value="">All downloads</option><option value="missing" ${p.get("links") ? "selected" : ""}>No link yet</option></select>` : ""}
@@ -476,7 +481,7 @@
       const k = tierKey(t);
       const name = TIERS[k].name + (isStandalone(t) ? " · standalone" : "");
       return `<div class="dl-group" id="dl-${k}${isStandalone(t) ? "-sa" : ""}">
-        <div class="dl-head">${fwBadge(k)}<div class="dl-head-text"><b>${esc(name)} build${groups[t].length > 1 ? "s" : ""}</b>
+        <div class="dl-head">${fwBadge(k)}${groups[t].some((x) => x.pssr === "yes") ? pssrBadge("USES PSSR") : ""}<div class="dl-head-text"><b>${esc(name)} build${groups[t].length > 1 ? "s" : ""}</b>
           <span>${esc(TIERS[k].target)} · ${esc(hardware(k, g))}</span></div>
           ${groupStatus(groups[t])}</div>
         ${groups[t].map((x) => downloadRow(x, g, "build")).join("")}</div>`;
@@ -1165,7 +1170,7 @@
       const vw = t.closest("[data-view]");
       if (vw) { localStorage.setItem(VIEW_STORE, vw.dataset.view); setParams((p) => p.set("view", vw.dataset.view)); return; }
       const clr = t.closest("[data-clear]");
-      if (clr) { e.preventDefault(); const k = clr.dataset.clear; setParams((p) => { if (k === "all") ["q", "fw", "genre", "type", "links"].forEach((x) => p.delete(x)); else p.delete(k); }); if (k === "q" || k === "all") $("#q").value = ""; return; }
+      if (clr) { e.preventDefault(); const k = clr.dataset.clear; setParams((p) => { if (k === "all") ["q", "fw", "pssr", "genre", "type", "links"].forEach((x) => p.delete(x)); else p.delete(k); }); if (k === "q" || k === "all") $("#q").value = ""; return; }
       const sha = t.closest(".copy-sha");
       if (sha) { e.preventDefault(); copy(sha.dataset.sha).then(() => toast("SHA-256 copied")); return; }
       const jump = t.closest("[data-jump]");

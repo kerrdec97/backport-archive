@@ -1,0 +1,84 @@
+"""Move a test build that a tester confirmed into the library.
+
+  python tools/confirm_test.py PPSA21567 --fw 13.60 --console "PS5 Pro" --date 2026-12-22 [--file "<part of the name>"]
+
+The ZIP moves from TESTING to the main backports folder under the normal name, its
+entry moves from the game's test builds to its builds (link, checksum and PSSR mark
+kept), and the report is written to private/compat.json. A build that already has
+that name is replaced: its file goes to backports/_superseded, nothing is deleted.
+Afterwards run linkvault_sync.py, build_site.py and publish_site.py.
+"""
+import argparse
+import re
+import shutil
+import sys
+from pathlib import Path
+
+from archive_common import (PRIVATE, ListLock, fail, load_config, load_games, load_json, parse_name,
+                            save_games, save_json)
+from scan_backports import TIER_ORDER
+from upload_viking import API, post_form
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("id")
+    a.add_argument("--fw", required=True)
+    a.add_argument("--console", required=True)
+    a.add_argument("--date", required=True)
+    a.add_argument("--file", default="")
+    a = a.parse_args()
+    cfg = load_config()
+    with ListLock():
+        data = load_games()
+        game = next((g for g in data["games"] if g["id"] == a.id.upper()), None) or fail(f"{a.id} is not in the list")
+        hits = [t for t in game["tests"] if a.file.lower() in t["file"].lower()]
+        if len(hits) != 1:
+            fail(f"{len(hits)} test builds match; name one with --file: {[t['file'] for t in game['tests']]}")
+        item = hits[0]
+        name = re.sub(r"backport files.*\.zip$", "backport files.zip", item["file"])
+        info = parse_name(name) or fail(f"cannot make a library name from {item['file']}")
+        src = Path(item["local_path"])
+        main_dir = Path(cfg["backport_dirs"][0])
+        dst = main_dir / name
+        if not src.is_file() or not item.get("viking"):
+            fail(f"the test build's file or link is missing: {src}")
+        old = next((b for b in game["builds"] if b["file"] == name), None)
+        if (dst.exists()) != bool(old):
+            fail(f"the list and the folder disagree about {dst}")
+        if name != item["file"]:  # same upload, normal name, so its link stays valid
+            r = post_form(f"{API}/rename-file", {"hash": item["viking"].rsplit("/", 1)[1],
+                                                 "user": cfg["viking_user_hash"].strip(), "filename": name})
+            if r.get("error") != "success":
+                fail(f"VikingFile did not rename the file: {r}")
+        if old:
+            keep = main_dir / "_superseded" / f"{dst.stem} (replaced {a.date}).zip"
+            if keep.exists():
+                fail(f"already there: {keep}")
+            keep.parent.mkdir(exist_ok=True)
+            shutil.move(dst, keep)
+            game["builds"].remove(old)
+            print(f"replaced; the old file is {keep}")
+        shutil.move(src, dst)
+        for n in src.parent.glob(src.stem + "*.txt"):
+            done = PRIVATE / "confirmed_notes"
+            done.mkdir(exist_ok=True)
+            shutil.move(n, done / n.name)
+        game["tests"].remove(item)
+        new = {k: v for k, v in item.items() if k not in ("label", "target", "notes", "status")}
+        new |= {"file": name, "tier": info["tier"], "local_path": str(dst)}
+        if old:
+            new["viking_old"] = old.get("viking", "")
+        game["builds"].append(new)
+        game["builds"].sort(key=lambda b: (TIER_ORDER.get(b["tier"], 9), b["version"]))
+        save_games(data)
+        compat = load_json(PRIVATE / "compat.json", {})
+        report = {"fw": a.fw, "console": a.console, "result": "Works", "date": a.date}
+        # A replaced build's reports were about the older file.
+        compat[name] = ([] if old else [r for r in compat.get(name, []) if r != report]) + [report]
+        save_json(PRIVATE / "compat.json", compat)
+    print(f"{name}: in the library as {info['tier']}, {'uses PSSR' if new.get('pssr') == 'yes' else 'no PSSR mark'}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
