@@ -161,7 +161,7 @@
   }
   const gameOf = (id) => state.byId.get(String(id || "").toUpperCase());
   const testRows = () => state.games.flatMap((g) => g.tests.map((x, i) => ({ g, x, i }))).sort((a, b) => when(b.x).localeCompare(when(a.x)));
-  const testBadge = (x) => `<span class="badge hot">${/pro/i.test(x.target) ? "PS5 PRO TEST" : "NEEDS TESTING"}</span>`;
+  const testBadge = (x) => `<span class="badge hot">${/pro/i.test(x.target) ? "PS5 PRO TEST" : "NEEDS TESTING"}</span>${x.pssr === "yes" ? `<span class="badge pro" title="This game uses PSSR, the PS5 Pro's AI upscaler">USES PSSR</span>` : ""}`;
   const testActions = ({ g, x, i }) => `${linked(x) ? `<a class="btn btn-hot btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}Download</a>` : `<span class="not-up">Link coming soon</span>`}
     <button class="btn btn-sm" data-test-result="${esc(g.id)}:${i}">Send test result</button>`;
 
@@ -621,6 +621,7 @@
     setTitle("Testing");
     const rows = testRows();
     const proN = rows.filter((r) => /pro/i.test(r.x.target)).length;
+    const pssrN = rows.filter((r) => r.x.pssr === "yes").length;
     const step = (n, title, text) => `<div class="test-step"><span class="howto-n hot">${n}</span><div><b>${title}</b><span>${text}</span></div></div>`;
     $("#view").innerHTML = `
       <section class="test-hero">
@@ -639,14 +640,16 @@
           <ul class="pro-round-list">
             <li><b>Who can test:</b> anyone with a PS5 Pro on firmware 9.00 or later. On a base PS5 or Slim, use the normal build on the game's page instead.</li>
             <li><b>What to check:</b> the game starts and plays, and its Pro graphics options or sharper image are there.</li>
+            ${pssrN ? `<li><b>PSSR:</b> ${plural(pssrN, "build")} ${pssrN === 1 ? "is for a game that uses" : "are for games that use"} PSSR, marked <span class="badge pro">USES PSSR</span>. Look for a sharper image there. No PSSR was found in the others, so only their own Pro modes can change.</li>` : ""}
             <li><b>How to tell me:</b> press <b>Send test result</b> on the build you tried, or use the feedback box here. A "does not work" is just as useful as a "works".</li>
           </ul></div>
         <div class="pro-round-box"><b>Give feedback</b><span>Tell me which game you tried and how it went. It takes a minute and goes straight to me.</span>
           <button class="btn btn-hot" data-open-form="result">${icon("flask")}Send feedback</button>
           <a class="text-link" href="#/report">How to capture a log if it fails</a></div>
       </section>` : ""}
-      ${rows.length > 8 ? `<label class="search test-find">${icon("search")}<input id="test-q" type="search" placeholder="Find a game in the test list" autocomplete="off"></label>` : ""}
-      ${rows.length ? `<div class="stack" id="test-list">${rows.map((r) => { const { g, x } = r; return `<article class="panel item-card test-card" data-find="${esc((g.title + " " + (x.pid || g.id)).toLowerCase())}">
+      ${rows.length > 8 ? `<div class="test-tools"><label class="search test-find">${icon("search")}<input id="test-q" type="search" placeholder="Find a game in the test list" autocomplete="off"></label>
+        ${pssrN ? `<div class="seg" id="test-pssr" role="group" aria-label="Show"><button type="button" class="on" data-pssr="" aria-pressed="true">All ${rows.length}</button><button type="button" data-pssr="yes" aria-pressed="false">Uses PSSR ${pssrN}</button></div>` : ""}</div>` : ""}
+      ${rows.length ? `<div class="stack" id="test-list">${rows.map((r) => { const { g, x } = r; return `<article class="panel item-card test-card" data-pssr="${esc(x.pssr || "")}" data-find="${esc((g.title + " " + (x.pid || g.id)).toLowerCase())}">
         <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
         <div class="item-body"><div class="hero-badges">${testBadge(x)}<span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
           <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
@@ -656,7 +659,15 @@
         : emptyHTML("flask", "No test builds right now", `New fixes that need testing, like PS5 Pro builds, show up here. Follow on <a href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> to hear when one goes up.`)}
       <p class="notice" style="margin-top:16px">${icon("info")}<span>If a test build fails, a log makes the next attempt much more likely to work. See <a class="text-link" href="#/report">how to capture one</a>.</span></p>`;
     const tq = $("#test-q");
-    if (tq) tq.addEventListener("input", () => { const q = tq.value.trim().toLowerCase(); $$("#test-list .test-card").forEach((c) => { c.hidden = !!q && !c.dataset.find.includes(q); }); });
+    const showTests = () => {
+      const q = tq.value.trim().toLowerCase(), only = $("#test-pssr .on")?.dataset.pssr;
+      $$("#test-list .test-card").forEach((c) => { c.hidden = (!!q && !c.dataset.find.includes(q)) || (!!only && c.dataset.pssr !== only); });
+    };
+    if (tq) tq.addEventListener("input", showTests);
+    $$("#test-pssr button").forEach((b) => b.addEventListener("click", () => {
+      $$("#test-pssr button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+      showTests();
+    }));
   };
 
   // ---------- tools ----------
