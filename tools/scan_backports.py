@@ -156,7 +156,9 @@ def parse_test_name(name: str, idx):
     gid = m.group(0).upper()
     ver = re.search(r"\d{2}\.\d{3}\.\d{3}", name)
     known = idx.get(gid)
-    title = known["title"] if known else (re.split(r"\(|PPSA\d{5}", name, flags=re.IGNORECASE)[0].strip(" -_") or gid)
+    # "PS5 PRO 9xx PPSA28180 Days Gone Remastered (01.036.178) ...": the name follows the title ID.
+    std = parse_name(name if name.lower().endswith(".zip") else name + ".zip")
+    title = known["title"] if known else std["title"] if std else (re.split(r"\(|PPSA\d{5}", name, flags=re.IGNORECASE)[0].strip(" -_") or gid)
     label = re.sub(r"\.zip$", "", name, flags=re.IGNORECASE)
     after = re.split(r"\)", label, maxsplit=1)
     label = after[1].strip(" -_") if len(after) > 1 and after[1].strip(" -_") else label
