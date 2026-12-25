@@ -961,9 +961,10 @@
   // Attached files go from the browser straight to my VikingFile account; the relay only hands out the addresses.
   const FILE_EXT = /\.(zip|7z|rar|gz|txt|log|json|prosperodmp|orbisdmp|png|jpe?g|webp|heic|mp4|mov|webm)$/i;
   const MAX_FILES = 5, FILE_MAX = 2 * 1024 ** 3;
-  let attached = [], sending = false;
+  let attached = [], sending = false, saved = null; // saved: the relay's answer once the message itself has arrived
   function addFiles(list) {
     if (sending) return;
+    if (saved) { toast("This message is already sent. Open the form again to send more files.", 5000); return; }
     for (const f of list) {
       if (!FILE_EXT.test(f.name)) { toast(`${f.name}: only ZIPs, logs, dumps, screenshots and videos can be attached.`, 5000); continue; }
       if (!f.size) { toast(`${f.name} is empty.`, 4000); continue; }
@@ -976,7 +977,7 @@
   }
   function drawFiles() {
     const ul = $("#f-filelist"); if (!ul) return;
-    ul.innerHTML = attached.map((a, i) => `<li class="${a.cls || ""}"><span class="fn">${esc(a.file.name)}</span><span class="fs">${esc(a.state || size(a.file.size))}</span>${
+    ul.innerHTML = attached.map((a, i) => `<li class="${a.cls || ""}"${a.why ? ` title="${esc(a.why)}"` : ""}><span class="fn">${esc(a.file.name)}</span><span class="fs">${esc(a.state || size(a.file.size))}</span>${
       sending || a.cls === "ok" ? "" : `<button type="button" class="icon-btn" data-unattach="${i}" aria-label="Remove ${esc(a.file.name)}">${icon("x")}</button>`}</li>`).join("");
   }
   async function relay(path, body) {
@@ -985,46 +986,93 @@
     if (!r.ok || !j.ok) throw new Error(j.error || "Could not send it right now.");
     return j;
   }
-  const putPart = (url, blob, onProgress) => new Promise((ok, no) => {
+  // Sends one part and gives back the ETag. An upload that stands still is ended, so the next way can be tried.
+  const putPart = (method, url, blob, onProgress, etagOf) => new Promise((ok, no) => {
     const x = new XMLHttpRequest();
-    x.open("PUT", url);
-    x.upload.onprogress = (e) => onProgress(e.loaded);
-    x.onload = () => { const tag = x.getResponseHeader("ETag"); x.status >= 200 && x.status < 300 && tag ? ok(tag) : no(new Error("upload " + x.status)); };
-    x.onerror = x.ontimeout = () => no(new Error("upload failed"));
+    let timer;
+    const alive = (ms) => { clearTimeout(timer); timer = setTimeout(() => { no(new Error(`no answer for ${ms / 1000} seconds`)); x.abort(); }, ms); };
+    x.open(method, url);
+    x.upload.onprogress = (e) => { alive(60000); onProgress(e.loaded); };
+    x.onload = () => { clearTimeout(timer); try { ok(etagOf(x)); } catch (err) { no(err); } };
+    x.onerror = () => { clearTimeout(timer); no(new Error("no connection")); };
     x.send(blob);
+    alive(25000);
   });
-  async function uploadFile(a, id, ticket) {
-    const f = a.file, s = await relay("/slot", { ticket, id }), etags = [];
+  const directTag = (x) => {
+    const tag = x.getResponseHeader("ETag");
+    if (x.status < 200 || x.status > 299 || !tag) throw new Error(`refused (${x.status})`);
+    return tag;
+  };
+  const relayTag = (x) => {
+    let j = {};
+    try { j = JSON.parse(x.responseText); } catch { /* not the relay's own answer */ }
+    if (!j.ok || !j.etag) throw new Error(j.error || `refused (${x.status})`);
+    return j.etag;
+  };
+  // Straight to the file host first. Some networks and filters refuse that address: then the part goes through
+  // my relay, which passes it on, and so does everything after it.
+  let directFailed = "";
+  async function sendPart(s, i, blob, onProgress) {
+    const via = s.via && s.via[i], why = {};
+    // A file that was changed, moved or deleted after it was chosen can't be read any more; the browser only calls that "no connection".
+    try { await blob.slice(0, 1).arrayBuffer(); } catch { throw new Error("this device can't read the file any more because it was moved or changed after you chose it. Please send it in a new message"); }
+    const ways = !via ? ["direct", "direct", "direct"] : directFailed ? ["relay", "relay", "direct", "relay"] : ["direct", "relay", "direct", "relay"];
+    for (const [t, way] of ways.entries()) {
+      if (t > 1) await new Promise((r) => setTimeout(r, 1500 * t));
+      try {
+        if (way === "direct") return await putPart("PUT", s.urls[i], blob, onProgress, directTag);
+        const tag = await putPart("POST", `${INBOX}/part?t=${encodeURIComponent(via)}`, blob, onProgress, relayTag);
+        directFailed = directFailed || why.direct || "";
+        return tag;
+      } catch (err) { why[way] = err.message; }
+    }
+    throw new Error(`direct: ${why.direct}` + (why.relay ? `, second route: ${why.relay}` : ""));
+  }
+  async function uploadFile(a, ticket) {
+    const f = a.file, s = await relay("/slot", { ticket, id: a.id }), etags = [];
     let sent = 0, shown = -1;
     const show = (n) => { const p = Math.min(100, Math.floor((n / f.size) * 100)); if (p !== shown) { shown = p; a.state = `Uploading ${p}%`; drawFiles(); } };
-    for (const [i, url] of s.urls.entries()) {
+    for (const i of s.urls.keys()) {
       const blob = f.slice(i * s.partSize, (i + 1) * s.partSize);
-      for (let t = 1; ; t++) {
-        try { etags.push(await putPart(url, blob, (n) => show(sent + n))); break; }
-        catch (err) { if (t === 3) throw err; await new Promise((r) => setTimeout(r, 1500 * t)); }
-      }
+      etags.push(await sendPart(s, i, blob, (n) => show(sent + n)));
       sent += blob.size; show(sent);
     }
-    return { id, slot: s.slot, etags };
+    return { id: a.id, slot: s.slot, etags, note: directFailed };
   }
-  // Uploads what is attached; returns the names that did not make it.
+  // Uploads what has not arrived yet; returns the files that did not make it. The relay writes the links, and the
+  // reason for each file that failed, on the private message.
   async function uploadAll(j) {
-    const list = attached, done = [];
-    for (const [i, a] of list.entries()) {
-      try { a.state = "Uploading 0%"; drawFiles(); done.push(await uploadFile(a, j.files[i], j.ticket)); a.state = "Finishing"; }
-      catch { a.state = "Did not upload"; a.cls = "bad"; }
+    const list = attached.filter((a) => a.id && a.cls !== "ok"), done = [];
+    for (const a of list) { a.cls = a.why = ""; a.state = "Waiting"; }
+    for (const a of list) {
+      try { a.state = "Uploading 0%"; drawFiles(); done.push(await uploadFile(a, j.ticket)); a.state = "Finishing"; }
+      catch (err) { a.state = "Did not upload"; a.cls = "bad"; a.why = err.message; }
       drawFiles();
     }
-    let missed = list.filter((a) => a.cls === "bad").map((a) => a.file.name);
-    if (done.length) {
-      let failed = null;
-      try { failed = (await relay("/done", { ticket: j.ticket, files: done })).failed.length; } catch { failed = -1; }
-      // The relay names files in its own spelling, so only its count is compared.
-      if (failed === -1 || failed > missed.length) { list.forEach((a) => { if (a.cls !== "bad") { a.state = "Not confirmed"; a.cls = "bad"; } }); missed = list.map((a) => a.file.name); }
-      else list.forEach((a) => { if (a.cls !== "bad") { a.state = "Sent"; a.cls = "ok"; } });
+    const problems = list.filter((a) => a.cls === "bad").map((a) => ({ id: a.id, why: a.why }));
+    let failed = null, why = "the file host did not confirm it";
+    try { failed = (await relay("/done", { v: 2, ticket: j.ticket, files: done, problems })).failedIds; } catch (err) { why = err.message; }
+    for (const a of list) {
+      if (a.cls === "bad") continue;
+      if (failed && !failed.includes(a.id)) { a.state = "Sent"; a.cls = "ok"; }
+      else { a.state = "Not confirmed"; a.cls = "bad"; a.why = why; }
     }
-    drawFiles();
-    return missed;
+    return list.filter((a) => a.cls === "bad");
+  }
+  // One round of uploads for a message that has arrived, then what the box under the form says about it.
+  async function sendFiles() {
+    sending = true; $("#f-sent").hidden = true;
+    let missed = [];
+    try { if (attached.length) missed = await uploadAll(saved); } finally { sending = false; drawFiles(); }
+    const box = $("#f-sent"), one = missed.length === 1, ref = `#${esc(String(saved.ref))}`;
+    box.classList.toggle("part", missed.length > 0);
+    box.innerHTML = `<b>${missed.length ? "Your message arrived, but not every file did." : "Sent. Thank you!"}</b> Your reference is <b>${ref}</b>.` + (missed.length
+      ? `<ul>${missed.map((a) => `<li>${esc(a.file.name)}<small>${esc(a.why)}</small></li>`).join("")}</ul>
+        <button type="button" class="btn" data-retry>Try ${one ? "this file" : "these files"} again</button>
+        <p>You don't need to send the form again. If it keeps failing, please send ${one ? "the file" : "the files"} on <a class="text-link" href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> or Discord (${esc(DISCORD)}) and mention ${ref}.</p>`
+      : attached.length ? ` ${plural(attached.length, "file")} attached.` : "");
+    box.hidden = false; box.scrollIntoView({ block: "nearest" });
+    toast(missed.length ? "Your message arrived, but a file did not." : "Sent. Thank you!", missed.length ? 5000 : undefined);
   }
   window.addEventListener("beforeunload", (e) => { if (sending) e.preventDefault(); });
   let formType = "request";
@@ -1058,7 +1106,7 @@
       <label class="f-drop" id="f-drop"><input type="file" id="f-file" multiple accept=".zip,.7z,.rar,.gz,.txt,.log,.json,.prosperodmp,.orbisdmp,.png,.jpg,.jpeg,.webp,.heic,.mp4,.mov,.webm">
         <span><b>Choose files</b> or drop them here</span><small>Log ZIPs, crash dumps, screenshots or a video. Up to ${MAX_FILES} files, 2 GB each.</small></label>
       <ul class="f-files" id="f-filelist"></ul></div>` : "");
-    attached = [];
+    attached = []; saved = null;
     $("#f-privacy").textContent = f.files ? "Only I get the links to what you attach. Files are kept in my VikingFile account." : "Only I can read what you send.";
     for (const [k, v] of Object.entries(preset)) {
       const radio = v && $$(`#f-fields input[type=radio][name="${k}"]`).find((el) => el.value === v);
@@ -1100,17 +1148,11 @@
       const msg = { type: formType, fields: composeFields(), turnstile: token };
       if (attached.length) msg.files = attached.map((a) => ({ name: a.file.name, size: a.file.size }));
       sending = attached.length > 0; drawFiles();
-      const j = await relay("/submit", msg);
-      const missed = attached.length ? await uploadAll(j) : [];
-      sending = false; drawFiles();
-      const box = $("#f-sent");
-      box.innerHTML = `<b>Sent. Thank you!</b> Your reference is <b>#${esc(String(j.ref))}</b>.` + (missed.length
-        ? ` Your message arrived, but ${missed.length === 1 ? "this file" : "these files"} did not: ${esc(missed.join(", "))}. Please send ${missed.length === 1 ? "it" : "them"} on <a class="text-link" href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> or Discord (${esc(DISCORD)}) and mention #${esc(String(j.ref))}.`
-        : attached.length ? ` ${plural(attached.length, "file")} attached.` : "");
-      box.hidden = false; box.scrollIntoView({ block: "nearest" });
-      toast("Sent. Thank you!");
+      saved = await relay("/submit", msg);
+      (saved.files || []).forEach((id, i) => { if (attached[i]) attached[i].id = id; });
+      await sendFiles();
     } catch (err) {
-      btn.disabled = false; sending = false; drawFiles();
+      btn.disabled = !!saved; sending = false; drawFiles();
       toast((err && err.message ? err.message : "Could not send it.") + " You can copy it for Telegram or Discord instead.", 5000);
     } finally { if (tsWidget !== null) turnstile.reset(tsWidget); }
   }
@@ -1201,6 +1243,7 @@
     $("#f-sub").addEventListener("click", (e) => { if (e.target.closest("[data-fclose]")) { closeForm(); clickNav = true; } });
     const fields = $("#f-fields");
     fields.addEventListener("change", (e) => { if (e.target.id === "f-file") { addFiles([...e.target.files]); e.target.value = ""; } });
+    $("#f-sent").addEventListener("click", (e) => { if (e.target.closest("[data-retry]") && !sending && saved) sendFiles(); });
     fields.addEventListener("click", (e) => { const b = e.target.closest("[data-unattach]"); if (b && !sending) { attached.splice(+b.dataset.unattach, 1); drawFiles(); } });
     const card = $("#msg-form"), hasFiles = (e) => FORMS[formType].files && [...(e.dataTransfer?.types || [])].includes("Files");
     ["dragenter", "dragover"].forEach((t) => card.addEventListener(t, (e) => { if (hasFiles(e)) { e.preventDefault(); $("#f-drop").classList.add("over"); } }));

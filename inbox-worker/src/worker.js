@@ -4,8 +4,10 @@
 //
 // Files: nothing is stored on Cloudflare. /submit returns a signed ticket for the files named in the
 // message, POST /slot gives the browser upload addresses for one of them, and the browser sends the file
-// straight to VikingFile. POST /done finishes the uploads in the owner's account and adds the links to
-// the private issue as a comment.
+// straight to VikingFile. Some networks refuse the file host's upload address, so a part that cannot go
+// straight there may be sent to /part instead, which passes it on as it comes in (still nothing stored).
+// POST /done finishes the uploads in the owner's account and adds the links to the private issue as a
+// comment, with the reason for every file that did not arrive.
 //
 // Secrets (set with `wrangler secret put`, never in this file):
 //   GITHUB_TOKEN      fine-grained token: Issues read/write on kerrdec97/backport-inbox only
@@ -29,6 +31,8 @@ const FILE_MAX = 2 * 1024 * 1024 * 1024;
 const TICKET_MS = 6 * 3600 * 1000;
 const EXT = /\.(zip|7z|rar|gz|txt|log|json|prosperodmp|orbisdmp|png|jpe?g|webp|heic|mp4|mov|webm)$/i;
 const VIKING = "https://vikingfile.com/api";
+const UPLOADS_PER_WINDOW = 300; // five files of ten parts, every part tried a few times
+const PART_MAX = 95 * 1024 * 1024; // Cloudflare takes at most 100 MB in one request
 // A light per-instance limit on top of Turnstile: a few sends per address per 10 minutes.
 const WINDOW_MS = 10 * 60 * 1000;
 const PER_WINDOW = 5;
@@ -56,13 +60,14 @@ function clean(s, max) {
     .trim()
     .slice(0, max);
 }
-function limited(ip) {
+function limited(key, max = PER_WINDOW) {
   const now = Date.now();
-  const hits = (recent.get(ip) || []).filter((t) => now - t < WINDOW_MS);
+  const hits = (recent.get(key) || []).filter((t) => now - t < WINDOW_MS);
+  if (hits.length >= max) return true;
   hits.push(now);
-  recent.set(ip, hits);
   if (recent.size > 5000) recent.clear();
-  return hits.length > PER_WINDOW;
+  recent.set(key, hits);
+  return false;
 }
 
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -112,28 +117,57 @@ async function viking(path, fields) {
   if (!r.ok) throw new Error("VikingFile " + r.status);
   return r.json();
 }
+// A reason sent by the browser, as plain words in the issue.
+const reason = (s) => clean(s, 200).replace(/[`*_[\]()#|\\\r\n]/g, " ").replace(/\s+/g, " ").trim();
 
 // Upload addresses for one file. The account hash stays here.
 async function slot(data, env, origin) {
   const t = await unsign(env, data?.ticket, "ticket");
   const f = t?.files.find((x) => x.id === data.id);
   if (!f) return reply(origin, 403, { ok: false, error: "This upload is not allowed or has expired." });
+  let why = "";
+  for (let n = 0; n < 3; n++) {
+    if (n) await new Promise((ok) => setTimeout(ok, 800 * n));
+    try {
+      const v = await viking("/get-upload-url", { size: f.size });
+      const via = await Promise.all(v.urls.map((url, i) => {
+        const len = Math.min(v.partSize, f.size - i * v.partSize);
+        return len > 0 && len <= PART_MAX ? sign(env, { kind: "part", exp: t.exp, url, len }) : null;
+      }));
+      return reply(origin, 200, {
+        ok: true, urls: v.urls, partSize: v.partSize, via,
+        slot: await sign(env, { kind: "slot", exp: t.exp, id: f.id, key: v.key, uploadId: v.uploadId, n: v.urls.length }),
+      });
+    } catch (err) { why = /^VikingFile \d+$/.test(err?.message) ? ` (${err.message})` : ""; }
+  }
+  return reply(origin, 502, { ok: false, error: `The file host is not answering${why}.` });
+}
+// The second route for one part: only to the address in the signed token, and only with exactly its size.
+async function part(request, env, origin, token) {
+  const p = await unsign(env, token, "part");
+  if (!p) return reply(origin, 403, { ok: false, error: "This upload is not allowed or has expired." });
+  if (!request.body || Number(request.headers.get("Content-Length")) !== p.len) return reply(origin, 400, { ok: false, error: "The part has the wrong size." });
   try {
-    const v = await viking("/get-upload-url", { size: f.size });
-    return reply(origin, 200, {
-      ok: true, urls: v.urls, partSize: v.partSize,
-      slot: await sign(env, { kind: "slot", exp: t.exp, id: f.id, key: v.key, uploadId: v.uploadId, n: v.urls.length }),
-    });
+    const { readable, writable } = new FixedLengthStream(p.len);
+    request.body.pipeTo(writable).catch(() => {});
+    const r = await fetch(p.url, { method: "PUT", body: readable, redirect: "manual" });
+    const etag = r.headers.get("ETag");
+    if (!r.ok || !etag) return reply(origin, 502, { ok: false, error: `The file host refused the part (${r.status}).` });
+    return reply(origin, 200, { ok: true, etag });
   } catch {
-    return reply(origin, 502, { ok: false, error: "The file host is not answering." });
+    return reply(origin, 502, { ok: false, error: "The part did not reach the file host." });
   }
 }
 async function done(data, env, origin) {
   const t = await unsign(env, data?.ticket, "ticket");
   const sent = Array.isArray(data?.files) ? data.files.slice(0, MAX_FILES) : [];
-  if (!t || !sent.length) return reply(origin, 403, { ok: false, error: "This upload is not allowed or has expired." });
-  const lines = [], failed = [];
-  for (const f of t.files) {
+  const problems = Array.isArray(data?.problems) ? data.problems.slice(0, MAX_FILES) : [];
+  // v 2 (the site since 25 Dec 2026) names every file of this round, so a second try speaks of its own files only.
+  const named = (f) => [...sent, ...problems].some((x) => x?.id === f.id);
+  const round = (t?.files || []).filter((f) => data?.v !== 2 || named(f));
+  if (!t || !round.length || (data?.v !== 2 && !sent.length)) return reply(origin, 403, { ok: false, error: "This upload is not allowed or has expired." });
+  const lines = [], failed = [], failedIds = [];
+  for (const f of round) {
     const s = sent.find((x) => x?.id === f.id);
     try {
       if (!s) throw new Error("not sent");
@@ -143,8 +177,12 @@ async function done(data, env, origin) {
       s.etags.forEach((e, i) => fields.push([`parts[${i}][PartNumber]`, String(i + 1)], [`parts[${i}][ETag]`, String(e).slice(0, 100)]));
       const r = await viking("/complete-upload", fields);
       if (!/^https:\/\/(www\.)?vikingfile\.com\//.test(r.url || "")) throw new Error("no link");
-      lines.push(`- [${f.name}](${r.url}) (${human(f.size)})`);
-    } catch { failed.push(f.name); }
+      const note = reason(s.note);
+      lines.push(`- [${f.name}](${r.url}) (${human(f.size)})${note ? ` - sent by the second route, the direct one failed: ${note}` : ""}`);
+    } catch (err) {
+      const why = reason(problems.find((x) => x?.id === f.id)?.why) || (s ? reason(err?.message) : "");
+      failed.push(f.name + (why ? ` (${human(f.size)}, ${why})` : "")); failedIds.push(f.id);
+    }
   }
   const body = [
     lines.length ? `**Attached files**\n${lines.join("\n")}` : "",
@@ -153,21 +191,23 @@ async function done(data, env, origin) {
   ].filter(Boolean).join("\n\n");
   const gh = await github(env, `/issues/${t.issue}/comments`, { body });
   if (!gh.ok) return reply(origin, 502, { ok: false, error: "The files arrived but could not be added to your message." });
-  return reply(origin, 200, { ok: true, saved: lines.length, failed });
+  return reply(origin, 200, { ok: true, saved: lines.length, failed, failedIds });
 }
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
     const url = new URL(request.url);
-    const post = request.method === "POST" && ["/submit", "/slot", "/done"].includes(url.pathname);
+    const post = request.method === "POST" && ["/submit", "/slot", "/part", "/done"].includes(url.pathname);
     if (!post) return reply(origin, 404, { ok: false, error: "Not found" });
     if (!ALLOWED_ORIGINS.includes(origin)) return reply(origin, 403, { ok: false, error: "Not allowed" });
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    if (url.pathname !== "/submit" && limited("upload " + ip, UPLOADS_PER_WINDOW)) return reply(origin, 429, { ok: false, error: "Too many uploads. Please wait a few minutes." });
+    if (url.pathname === "/part") return part(request, env, origin, url.searchParams.get("t"));
     if (url.pathname !== "/submit") {
       const data = await request.json().catch(() => null);
       return url.pathname === "/slot" ? slot(data, env, origin) : done(data, env, origin);
     }
-    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (limited(ip)) return reply(origin, 429, { ok: false, error: "Too many messages. Please wait a few minutes." });
 
     let data;
@@ -214,7 +254,7 @@ export default {
       ...rows.map(([l, v]) => `**${l}**\n${v.split("\n").map((line) => "> " + line).join("\n")}\n`),
       "---",
       files.length
-        ? `_Sent through the site's form with ${files.length} file(s): ${files.map((f) => f.name).join(", ")}. The links follow in a comment; no comment means the upload was not finished._`
+        ? `_Sent through the site's form with ${files.length} file(s): ${files.map((f) => f.name).join(", ")}. The links follow in a comment; no comment means the page was closed before the upload ended._`
         : "_Sent through the site's form, with no files attached._",
     ].join("\n");
 
