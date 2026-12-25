@@ -12,8 +12,9 @@
 
 Attached files sit in the owner's VikingFile account and nowhere else: not in LinkVault, which
 would copy them to other hosts. VikingFile has no download command and its page asks for a human
-check, so each file needs one click by the owner. Once it is in a Downloads folder this script
-finds it (by its "Report <number> - " name and exact size) and copies it to private/reports/<number>/.
+check, so each file needs one click by the owner. Once it is in a Downloads folder or at the top
+of a drive (the owner's download manager saves to E:), this script finds it by its
+"Report <number> - " name and exact size and copies it to private/reports/<number>/.
 """
 import json
 import re
@@ -50,16 +51,22 @@ def account_files():
     return out
 
 
-def find_download(number, size):
-    for home in sorted(Path("C:/Users").iterdir()):
-        folder = home / "Downloads"
+def downloads(number, sizes):
+    """Downloaded files of one report: in every Downloads folder, and on the drives where a download manager may put them."""
+    places = [home / "Downloads" for home in sorted(Path("C:/Users").iterdir())]
+    for drive in (Path(f"{c}:/") for c in "DEFGHIJKLMNOPQRSTUVWXYZ"):
+        places += [drive, drive / "Downloads"]
+    found = []
+    for folder in places:
         try:
-            for p in folder.glob(f"Report {number} - *"):
-                if p.is_file() and p.stat().st_size == size:
-                    return p
+            found += [p for p in sorted(folder.glob(f"Report {number} - *")) if p.is_file() and p.stat().st_size in sizes]
         except OSError:
             continue
-    return None
+    return found
+
+
+def find_download(number, size):
+    return next(iter(downloads(number, {size})), None)
 
 
 def here(number, name, size):
@@ -104,17 +111,13 @@ def get(numbers, minutes=15):
 
 
 def kept(number, account):
-    """Everything still kept for one report: its files in the account, here and in Downloads."""
+    """Everything still kept for one report: its files in the account, here and where they were downloaded."""
     remote = {k: v for k, v in account.items() if number_of(v[0]) == number}
     folder, local = PRIVATE / "reports" / str(number), []
     if folder.is_dir():
         local = [p for p in sorted(folder.iterdir()) if p.is_file() and number_of(p.name) == number]
     sizes = {s for _, s in remote.values()} | {p.stat().st_size for p in local}
-    for home in sorted(Path("C:/Users").iterdir()):
-        try:
-            local += [p for p in sorted((home / "Downloads").glob(f"Report {number} - *")) if p.is_file() and p.stat().st_size in sizes]
-        except OSError:
-            continue
+    local += downloads(number, sizes)
     return remote, local
 
 
