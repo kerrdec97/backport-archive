@@ -124,7 +124,7 @@ def add_ps4(data, idx, path: Path, test=False) -> str:
         return "skip"
     # A link with a typed name is the owner's own entry: the scan never renames it or adds a second one.
     named = next((b for b in all_items(idx.get(info["id"], {})) if b.get("named") and b["file"].lower() == path.name.lower()), None)
-    if named and named in idx[info["id"]].get("tests", []) and named["file"] == path.name and Path(named.get("local_path") or "-").exists() \
+    if named and named["file"] == path.name and Path(named.get("local_path") or "-").exists() \
             and path.samefile(named["local_path"]):
         return upsert([named], path, {})  # a new version of the ZIP is uploaded again, under the same typed name
     if named:

@@ -196,7 +196,7 @@
       !x.label && rows.filter((y) => !y.label).length > 1 && esc(x.file)].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
   }
   const ps4Waiting = `<div class="ps4-link"><div>The backport update is <a class="text-link" href="#/ps4-tests">being tested</a>.</div></div>`;
-  // what: "tests" = the backports that wait for a result, "builds" = the confirmed ones.
+  // what: "tests" = the backports that wait for a result, "builds" = the released ones.
   const ps4Card = (g, what) => `<article class="panel item-card ${what === "tests" ? "test-card " : ""}ps4-card">
         <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
         <div class="item-body">
@@ -515,7 +515,8 @@
       v && `<span><span class="mono">${esc(v.id)}</span>${v.title ? " · " + esc(v.title) : ""}</span>`,
       x.sha256 && `<a href="#" class="copy-sha" data-sha="${esc(x.sha256)}" title="Copy the full SHA-256">${icon("copy")}SHA-256 ${esc(x.sha256.slice(0, 8))}…</a>`,
     ].filter(Boolean).join("");
-    const actions = [downloadBtn(x)];
+    // PS4 links differ in what they are, so each has its own status: one tested link says nothing about the others.
+    const actions = [g.ps4 && kind === "build" ? groupStatus([x]) : "", downloadBtn(x)];
     if (kind === "test") actions.push(`<button class="btn btn-sm" data-result="${i}">Send test result</button>`);
     return `<div class="dl-row"><div style="min-width:0"><div class="dl-file">${esc(linkName(g, x) || x.file)}</div>
       <div class="dl-meta">${meta}${linkName(g, x) && linked(x) ? `<span>${esc(x.file)}</span>` : ""}</div>${(kind === "test" || kind === "fix" || g.ps4) && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
@@ -540,7 +541,7 @@
       return `<div class="dl-group" id="dl-${esc(k.replace(/[^\w.]+/g, "-"))}${isStandalone(t) ? "-sa" : ""}">
         <div class="dl-head">${fwBadge(k)}${groups[t].some((x) => x.pssr === "yes") ? pssrBadge("USES PSSR") : ""}<div class="dl-head-text"><b>${esc(name)} build${groups[t].length > 1 ? "s" : ""}</b>
           <span>${esc(tierInfo(k).target)} · ${esc(hardware(k, g))}</span></div>
-          ${groupStatus(groups[t])}</div>
+          ${g.ps4 ? "" : groupStatus(groups[t])}</div>
         ${groups[t].map((x) => downloadRow(x, g, "build")).join("")}</div>`;
     }).join("");
   }
@@ -738,7 +739,7 @@
     setTitle("PS4");
     const list = [...state.ps4].sort((a, b) => a.title.localeCompare(b.title));
     $("#view").innerHTML = `<div class="page-head"><div><h1>PS4</h1>
-        <p class="page-sub">Each game as it was released, and its backport update once a tester confirms that it works. The rest are under <a class="text-link" href="#/ps4-tests">PS4 backport tests</a>.</p></div>${ps4Request}</div>
+        <p class="page-sub">Each game as it was released, and its backport update when it is ready. Backports that still need a tester are under <a class="text-link" href="#/ps4-tests">PS4 backport tests</a>.</p></div>${ps4Request}</div>
       ${list.length ? `<div class="stack">${list.map((g) => ps4Card(g, "builds")).join("")}</div>` : emptyHTML("library", "No PS4 games yet", "They show up here when they are added.")}`;
   };
   VIEWS["ps4-tests"] = () => {

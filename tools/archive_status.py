@@ -16,7 +16,7 @@ import subprocess
 from pathlib import Path
 
 from archive_common import (COVERS, PRIVATE, ROOT, all_items, is_listing, is_ps4, load_config, load_games,
-                            load_json, typed_name, vault_groups)
+                            load_json, reports_of, typed_name, vault_groups)
 
 THUMBS = PRIVATE / "thumbs"
 
@@ -37,7 +37,7 @@ def site_url():
 
 
 def published_files(password):
-    """File names that have a download link in the list GitHub is serving (origin/main)."""
+    """File name: (part of the game, name, test reports) for the download links in the list GitHub is serving (origin/main)."""
     code, raw = git("show", "origin/main:docs/data.enc.json")
     if code or not password:
         return None, ""
@@ -52,7 +52,7 @@ def published_files(password):
         data = json.loads(AESGCM(key).decrypt(b(blob["iv"]), b(blob["data"]), None))
     except Exception:
         return None, ""
-    files = {x["file"]: x.get("label", "") for g in data["games"] for k in ("builds", "dlc", "fixes", "tests")
+    files = {x["file"]: (k, x.get("label", ""), x.get("tested", [])) for g in data["games"] for k in ("builds", "dlc", "fixes", "tests")
              for x in g.get(k, []) if x.get("vault")}
     return files, data.get("built", "")
 
@@ -80,6 +80,7 @@ def main():
     vaults = load_json(PRIVATE / "vaults.json", {})
     titles = load_json(PRIVATE / "titles.json", {})
     groups = load_json(PRIVATE / "groups.json", {})
+    compat = load_json(PRIVATE / "compat.json", {})
     pub, built = published_files(cfg.get("site_password", ""))
     _, dirty = git("status", "--porcelain", "--", "docs")
     _, ahead = git("rev-list", "--count", "origin/main..HEAD")
@@ -95,9 +96,8 @@ def main():
             for x in group:
                 vault_of[id(x)] = (v, bool(v) and v.get("sig") == sig)
         items = []
-        for kind, rows in (("build", g["builds"]), ("dlc", g.get("dlc", [])), ("fix", g.get("fixes", [])),
-                           ("test", g.get("tests", []))):
-            for x in rows:
+        for kind, part in (("build", "builds"), ("dlc", "dlc"), ("fix", "fixes"), ("test", "tests")):
+            for x in g.get(part, []):
                 local = x.get("local_path", "")
                 on_disk = bool(local) and Path(local).exists()
                 v, vault_ok = vault_of.get(id(x), (None, False))
@@ -107,7 +107,8 @@ def main():
                     state = "new" if on_disk else "missing"
                 elif not vault_ok:
                     state = "uploaded"
-                elif pub is not None and (x["file"] not in pub or ps4 and pub[x["file"]] != typed_name(x)):
+                elif pub is not None and (x["file"] not in pub or ps4 and pub[x["file"]]
+                                          != (part, typed_name(x), reports_of(x["file"], compat))):
                     state = "ready"
                 else:
                     state = "published"

@@ -24,7 +24,7 @@ struct ArchiveGame {
 struct GameLink {
     QString name, file;
     qint64 size = 0;
-    bool confirmed = false;
+    bool confirmed = false;  // on the PS4 tab; the others are under PS4 backport tests
     bool waiting = false;  // confirmed before it had a link
 };
 // The tool's last line is the list, the lines before it say what it did.

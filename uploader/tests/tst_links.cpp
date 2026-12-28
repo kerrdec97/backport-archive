@@ -1,6 +1,8 @@
 // Clicks through the links window against the real tools/ps4_entry.py, on a throwaway archive list.
 #include "LinksDialog.h"
 
+#include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QInputDialog>
@@ -29,6 +31,8 @@ private slots:
     void notAddedYet();
     void dropsFiles();
     void linkForConfirmed();
+    void addsToPs4();
+    void movesBothWays();
     void closesWhileWorking();
     void sameNameRows();
 
@@ -72,6 +76,23 @@ private:
         QVERIFY(btn(d, "Add")->isEnabled());
         QTest::mouseClick(btn(d, "Add"), Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(btn(d, "Done")->isEnabled(), 20000);
+    }
+
+    static void pickTab(QDialog* d, const QString& tab) { d->findChild<QComboBox*>("linkTab")->setCurrentText(tab); }
+    QJsonArray reports(const QString& name) const
+    {
+        QFile f(m_tmp->filePath("private/compat.json"));
+        if (!f.open(QIODevice::ReadOnly))
+            return {};
+        return QJsonDocument::fromJson(f.readAll()).object().value(name).toArray();
+    }
+    void answer(QMessageBox::StandardButton b)
+    {
+        QTimer::singleShot(200, this, [b] {
+            auto* q = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(q);
+            q->button(b)->click();
+        });
     }
 
     QString m_python;
@@ -210,7 +231,7 @@ void TestLinks::dropsFiles()
     QVERIFY(what->text().isEmpty());
 }
 
-// Confirmed first, link later: the app asks, and only a Yes puts the file on the confirmed entry.
+// Confirmed first, link later: under PS4 the app asks, and only a Yes puts the file on the confirmed entry.
 void TestLinks::linkForConfirmed()
 {
     file("private/games.json", R"({"games": [{"id": "CUSA26605", "title": "The Pedestrian", "tests": [], "builds": [
@@ -219,17 +240,19 @@ void TestLinks::linkForConfirmed()
     file("private/compat.json", R"({"PS4 5.05 CUSA26605 The Pedestrian (01.01) backport files.zip": [{"fw": "5.05"}]})");
     auto d = open();
     auto* list = d->findChild<QTreeWidget*>();
-    auto answer = [this](QMessageBox::StandardButton b) {
-        QTimer::singleShot(200, this, [b] {
-            auto* q = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            QVERIFY(q);
-            q->button(b)->click();
-        });
-    };
     QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 20000);
+    QCOMPARE(d->findChild<QComboBox*>("linkTab")->currentText(), QString("PS4"));
     answer(QMessageBox::No);
+    add(d.get(), "Restore files", file("restore.zip", "zero"));
+    QCOMPARE(savedGame().value("builds").toArray().size(), 2);
+    list->setCurrentItem(list->topLevelItem(1));
+    answer(QMessageBox::Yes);
+    QTest::mouseClick(btn(d.get(), "Remove"), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 20000);
+    pickTab(d.get(), "PS4 backport tests");  // no question
     add(d.get(), "DLC test", file("dlc.zip", "one"));
     QCOMPARE(savedGame().value("tests").toArray().size(), 1);
+    pickTab(d.get(), "PS4");
     answer(QMessageBox::Yes);
     add(d.get(), "Backport files V2", file("b.zip", "two"));
     const QJsonArray builds = savedGame().value("builds").toArray();
@@ -237,11 +260,99 @@ void TestLinks::linkForConfirmed()
     QCOMPARE(builds[0].toObject().value("file").toString(), QString("b.zip"));
     QCOMPARE(builds[0].toObject().value("label").toString(), QString("Backport files V2"));
     QCOMPARE(builds[0].toObject().value("tier").toString(), QString("PS4 5.05+"));
-    QFile c(m_tmp->filePath("private/compat.json"));
-    QVERIFY(c.open(QIODevice::ReadOnly));
-    QCOMPARE(QJsonDocument::fromJson(c.readAll()).object().value("b.zip").toArray().size(), 1);
+    QCOMPARE(reports("b.zip").size(), 1);
     add(d.get(), "Backport 3", file("c.zip", "three"));  // nothing is waiting any more, so no question
-    QCOMPARE(savedGame().value("tests").toArray().size(), 2);
+    QCOMPARE(savedGame().value("builds").toArray().size(), 2);
+}
+
+void TestLinks::addsToPs4()
+{
+    auto d = open();
+    auto* list = d->findChild<QTreeWidget*>();
+    auto* fw = d->findChild<QLineEdit*>("linkFw");
+    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
+    QCOMPARE(d->findChild<QComboBox*>("linkTab")->currentText(), QString("PS4 backport tests"));
+    QVERIFY(!fw->isVisible());
+
+    // Nobody tested it: no report, and the game keeps its place under the tests.
+    pickTab(d.get(), "PS4");
+    QVERIFY(fw->isVisible());
+    add(d.get(), "Restore files", file("restore.zip", "one"));
+    QCOMPARE(list->topLevelItem(0)->text(3), QString("PS4"));
+    QCOMPARE(savedGame().value("builds").toArray()[0].toObject().value("tier").toString(), QString("PS4 5.05+"));
+    QCOMPARE(savedGame().value("tests").toArray().size(), 1);
+    QCOMPARE(reports("restore.zip").size(), 0);
+
+    // Tested: the report is kept, and the empty place under the tests goes.
+    d->findChild<QLineEdit*>("linkName")->setText("Backport 1");
+    d->findChild<QLineEdit*>("linkWhat")->setText(file("b.zip", "two"));
+    fw->setText("5.");
+    QVERIFY(!btn(d.get(), "Add")->isEnabled());
+    fw->setText("5.05");
+    add(d.get(), "Backport 1", file("b.zip", "two"));
+    QCOMPARE(savedGame().value("builds").toArray().size(), 2);
+    QCOMPARE(savedGame().value("tests").toArray().size(), 0);
+    QCOMPARE(reports("b.zip")[0].toObject().value("fw").toString(), QString("5.05"));
+    QCOMPARE(reports("b.zip")[0].toObject().value("console").toString(), QString("PS4"));
+    QVERIFY(fw->text().isEmpty());
+
+    // With only untested links left, the game has its place under the tests again.
+    list->setCurrentItem(list->topLevelItem(1));
+    answer(QMessageBox::Yes);
+    QTest::mouseClick(btn(d.get(), "Remove"), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(savedGame().value("tests").toArray().size(), 1, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
+    QCOMPARE(list->topLevelItemCount(), 1);
+    QCOMPARE(reports("b.zip").size(), 0);
+
+    add(d.get(), "Backport 1", m_tmp->filePath("b.zip"));
+    add(d.get(), "Again", m_tmp->filePath("b.zip"));
+    QVERIFY2(note(d.get()).contains("already under PS4 as"), qPrintable(note(d.get())));
+}
+
+void TestLinks::movesBothWays()
+{
+    file("private/config.json", "{}");
+    auto d = open();
+    auto* list = d->findChild<QTreeWidget*>();
+    auto* move = d->findChild<QPushButton*>("moveLink");
+    add(d.get(), "Backport 1", file("a.zip", "one"));
+    add(d.get(), "Backport 2", file("b.zip", "two"));
+    QVERIFY(!move->isEnabled());
+    list->setCurrentItem(list->topLevelItem(1));
+    QCOMPARE(move->text(), QString("Move to PS4..."));
+    QTimer::singleShot(200, this, [] {
+        QWidget* w = QApplication::activeModalWidget();
+        QVERIFY(w);
+        auto* fw = w->findChild<QLineEdit*>();
+        auto* ok = w->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        fw->setText("6.7");
+        QVERIFY(!ok->isEnabled());
+        fw->setText("6.72");
+        w->findChild<QComboBox*>()->setCurrentText("PS4 Pro");
+        ok->click();
+    });
+    QTest::mouseClick(move, Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(savedGame().value("builds").toArray().size(), 1, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
+    QCOMPARE(list->topLevelItem(0)->text(0), QString("Backport 2"));
+    QCOMPARE(list->topLevelItem(0)->text(3), QString("PS4"));
+    QCOMPARE(savedGame().value("tests").toArray().size(), 1);
+    QCOMPARE(reports("b.zip")[0].toObject().value("fw").toString(), QString("6.72"));
+    QCOMPARE(reports("b.zip")[0].toObject().value("console").toString(), QString("PS4 Pro"));
+
+    list->setCurrentItem(list->topLevelItem(0));
+    QCOMPARE(move->text(), QString("Move to PS4 backport tests"));
+    answer(QMessageBox::Yes);
+    QTest::mouseClick(move, Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(savedGame().value("tests").toArray().size(), 2, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
+    QCOMPARE(savedGame().value("builds").toArray().size(), 0);
+    QCOMPARE(reports("b.zip").size(), 0);
+    const QJsonObject back = savedGame().value("tests").toArray()[1].toObject();
+    QCOMPARE(back.value("label").toString(), QString("Backport 2"));
+    QCOMPARE(back.value("target").toString(), QString("PS4 5.05+"));
+    QVERIFY(!back.contains("tier"));
 }
 
 // A scanned ZIP can carry the same words as a typed name: Remove takes the selected row, not the first match.

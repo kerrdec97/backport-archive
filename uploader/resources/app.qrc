@@ -1,5 +1,6 @@
 <RCC>
   <qresource prefix="/">
     <file>app.png</file>
+    <file>down.png</file>
   </qresource>
 </RCC>

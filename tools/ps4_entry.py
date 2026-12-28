@@ -4,6 +4,9 @@
   python tools/ps4_entry.py add CUSA26605 --title "The Pedestrian" --base 01.00 --update 01.01
   python tools/ps4_entry.py link CUSA26605 "Backport 1" https://vikingfile.com/f/XXXXXXXXXX
   python tools/ps4_entry.py link CUSA26605 "DLC test" "D:\\files\\my test.zip"
+  python tools/ps4_entry.py link CUSA26605 "Restore files" "D:\\files\\restore.zip" --ps4 [--fw 5.05 --console PS4]
+  python tools/ps4_entry.py move CUSA26605 "Backport 1" --to ps4 [--fw 5.05 --console PS4]
+  python tools/ps4_entry.py move CUSA26605 "Backport 1" --to tests
   python tools/ps4_entry.py rename CUSA26605 "Backport 1" "Backport 1 (saves fixed)"
   python tools/ps4_entry.py remove CUSA26605 "Backport 1"
 
@@ -13,13 +16,14 @@ add     puts the game under "PS4" and "PS4 backport tests" with its name and ver
         original base and update versions this was given; without them it shows only the backport.
 link    adds a link under any name: a VikingFile link, or a file on this PC, which upload_viking.py
         uploads. Full base game and update packages are refused: everyone with the site password
-        could download them.
+        could download them. It goes under "PS4 backport tests", or with --ps4 under "PS4".
+        --fw and --console: what it was tested on and works. Without them the site says "Released", not "Confirmed".
         --confirmed: this is the file of the backport that was confirmed before it had a link.
+move    puts a tested link under "PS4", or back under "PS4 backport tests" (its "works" reports go then).
 remove  takes a link off the list; the file stays on VikingFile.
-The uploader app's "Links" window runs link, rename and remove. Every command prints the game's links
+The uploader app's "Links" window runs link, move, rename and remove. Every command prints the game's links
 as one JSON line at the end.
-When a tester confirms a link: confirm_test.py CUSA26605 --file "Backport 1" --fw 5.05 --console PS4
---date YYYY-MM-DD. Afterwards run fetch_covers.py, fetch_details.py <ID>, linkvault_sync.py,
+confirm_test.py does the same as move --to ps4, with a --date. Afterwards run fetch_covers.py, fetch_details.py <ID>, linkvault_sync.py,
 build_site.py and publish_site.py (the app's Upload & publish does all of these).
 """
 import argparse
@@ -35,7 +39,7 @@ from pathlib import Path
 
 from archive_common import (PRIVATE, ListLock, all_items, fail, game_index, human_size, is_listing, is_ps4,
                             load_config, load_games, load_json, parse_name, save_games, save_json)
-from scan_backports import get_game
+from scan_backports import get_game, sha256_of
 from upload_viking import API, post_form
 
 
@@ -70,7 +74,7 @@ def listing_file(gid, title, version, fw):
 def show(game):
     """The game's links as the app reads them."""
     rows = [(x, True) for x in game["builds"]] + [(x, False) for x in game["tests"] if not is_listing(x)]
-    print(json.dumps([{"file": x["file"], "name": x.get("label", ""), "size": x.get("size", 0),
+    print(json.dumps([{"file": x["file"], "name": x.get("label") or "Backport update", "size": x.get("size", 0),
                        "confirmed": done, "waiting": is_listing(x)} for x, done in rows], ensure_ascii=False))
 
 
@@ -185,13 +189,13 @@ def find_game(data, gid):
     return game_index(data).get(gid.upper()) or fail(f"{gid.upper()} has no listing yet")
 
 
-def find_link(game, name):
+def find_link(game, name, parts=("tests", "builds")):
     """By its exact file name (what the app sends), or by the name on the site."""
-    rows = [t for t in game["tests"] if not is_listing(t)]
+    rows = [t for part in parts for t in game[part] if not is_listing(t)]
     hits = ([t for t in rows if t["file"] == name]
             or [t for t in rows if t.get("label", "").lower() == name.strip().lower()])
     if len(hits) != 1:
-        fail(f'{len(hits) or "no"} test link{"s" if hits else ""} called "{name}"' + ("; give the file name" if hits else ""))
+        fail(f'{len(hits) or "no"} link{"s" if hits else ""} called "{name}"' + ("; give the file name" if hits else ""))
     return hits[0]
 
 
@@ -205,7 +209,37 @@ def free_name(game, name, but=None):
     return name
 
 
+def keep_place(game, removed=None):
+    """A PS4 game stays under PS4 backport tests until one of its links is confirmed, also when it has no test link."""
+    compat = load_json(PRIVATE / "compat.json", {})
+    if game["tests"] or any(is_listing(b) or compat.get(b["file"]) for b in game["builds"]):
+        return
+    like = removed or (game["builds"] or [{}])[0]
+    target = like.get("tier") or like.get("target") or "PS4 5.05+"
+    fw = re.search(r"\d+\.\d+", target)
+    file = listing_file(game["id"], game["title"], like.get("version", ""), fw.group(0) if fw else "5.05")
+    if not any(b["file"].lower() == file.lower() for b in game["builds"]):  # that build is the backport itself
+        game["tests"] = [listing(file, like.get("version", ""), target)]
+
+
+def holds(x, path):
+    """This entry already has this very file, not an older version of it from the same place."""
+    return not x.get("viking") or (x.get("size") == path.stat().st_size
+                                   and (not x.get("sha256") or x["sha256"] == sha256_of(path)))
+
+
+def tested_on(a):
+    """The report typed with a link: [] when no firmware was given."""
+    fw = a.fw.strip()
+    if fw and not re.fullmatch(r"\d{1,2}\.\d{2}", fw):
+        fail(f"type the firmware like 5.05, not {fw}")
+    return [{"fw": fw, "console": a.console, "result": "Works", "date": time.strftime("%Y-%m-%d")}] if fw else []
+
+
 def link(a):
+    report = tested_on(a)
+    if report and not (a.ps4 or a.confirmed):
+        fail("a link under PS4 backport tests has no firmware it works on yet")
     gid, what = a.id.upper(), a.what.strip().strip('"')
     new = {"viking": "", "vault": "", "status": "Needs testers", "added": time.strftime("%Y-%m-%d"),
            "added_at": time.strftime("%Y-%m-%d %H:%M")}
@@ -244,11 +278,15 @@ def link(a):
         waiting = next((b for b in game["builds"] if is_listing(b)), None)
         if a.confirmed and not waiting:
             fail("no confirmed backport of this game is waiting for a link")
-        same = next((t for t in game["tests"] if path and Path(t.get("local_path") or "-").exists()
-                     and path.samefile(t["local_path"])), None)
-        if same and (a.confirmed or same.get("named") and not same.get("viking")):
+        same, done = (next((t for t in game[part] if path and Path(t.get("local_path") or "-").exists()
+                            and path.samefile(t["local_path"])), None) for part in ("tests", "builds"))
+        if done and done is not waiting and holds(done, path):
+            fail(f'this file is already under PS4 as "{done.get("label") or "Backport update"}"')
+        if same and a.ps4 and holds(same, path):
+            fail(f'this file is already under PS4 backport tests as "{same["label"]}". Pick it in the list and move it to PS4')
+        if same and not a.ps4 and (a.confirmed or same.get("named") and not same.get("viking")):
             fail(f'this file is already under PS4 backport tests as "{same["label"]}"')
-        if same and not same.get("named"):  # found by the scan before: that entry takes the name
+        if same and not a.ps4 and not same.get("named"):  # found by the scan before: that entry takes the name
             same.update({"label": name, "named": True})
             save_games(data)
             print(f'named "{name}": {same["file"]}')
@@ -256,7 +294,10 @@ def link(a):
         like = (game["tests"] or game["builds"] or [{}])[0]
         # The entry that is filled in or makes way; every other file name in the list stays different,
         # because links and test reports are kept by file name.
-        gives_way = [waiting] if a.confirmed else [t for t in game["tests"] if is_listing(t)]
+        # A link under PS4 with no report leaves the game's place under PS4 backport tests: its backport still waits.
+        # Not when this file has the very name of that place, or the next scan would list the file there too.
+        gives_way = [waiting] if a.confirmed else [t for t in game["tests"] if is_listing(t) and (
+            report or not a.ps4 or t["file"].lower() == file.lower())]
         taken = {x["file"].lower() for g in data["games"] for x in all_items(g) if not any(x is t for t in gives_way)}
         stem, dot, ext = file.rpartition(".") if "." in file else (file, "", "")
         n = 1
@@ -264,21 +305,63 @@ def link(a):
             file = f"{stem} ({name}{'' if n == 1 else f' {n}'}){dot}{ext}"
             n += 1
         new |= {"file": file, "label": name, "named": True}
+        compat = load_json(PRIVATE / "compat.json", {})  # the reports are kept by file name
         if a.confirmed:
-            compat = load_json(PRIVATE / "compat.json", {})  # the reports are kept by file name
             old = waiting["file"]
-            compat[file] = compat.get(old, [])
+            known = compat.get(old, [])
+            compat[file] = known + [r for r in report if not any((k.get("fw"), k.get("console")) == (r["fw"], r["console"]) for k in known)]
             save_json(PRIVATE / "compat.json", compat)  # both names until the list is saved, so a stop loses nothing
             del new["status"]
             waiting.update(new)
         else:
-            new |= {"version": like.get("version", ""), "target": like.get("target") or like.get("tier", "")}
-            game["tests"] = [t for t in game["tests"] if not is_listing(t)] + [new]
+            new |= {"version": like.get("version", ""), "tier" if a.ps4 else "target": like.get("target") or like.get("tier", "")}
+            game["tests"] = [t for t in game["tests"] if not any(t is w for w in gives_way)]
+            if a.ps4:
+                del new["status"]
+            if compat.pop(file, None) is not None or report:  # reports of an earlier file with this name are not about this one
+                compat |= {file: report} if report else {}
+                save_json(PRIVATE / "compat.json", compat)
+            game["builds" if a.ps4 else "tests"].append(new)
         save_games(data)
         if a.confirmed and old != file:
             del compat[old]
             save_json(PRIVATE / "compat.json", compat)
-        print(f'added "{name}" to {game["title"]}: {file}, {human_size(new["size"])}')
+        print(f'added "{name}" to {game["title"]} under {"PS4" if a.ps4 or a.confirmed else "PS4 backport tests"}: '
+              f'{file}, {human_size(new["size"])}')
+        show(game)
+
+
+def move(a):
+    report = tested_on(a)
+    if a.to == "ps4":
+        from confirm_test import confirm
+        x = find_link(find_game(load_games(), a.id), a.name, ("tests",))
+        confirm(a.id, report[0]["fw"] if report else "", a.console, time.strftime("%Y-%m-%d"), x["file"], exact=True)
+        print(f'"{x.get("label") or "Backport update"}" is now under PS4'
+              + (f', confirmed on {a.console} {report[0]["fw"]}' if report else ", without a test result"))
+        with ListLock():
+            data = load_games()
+            game = find_game(data, a.id)
+            keep_place(game)
+            save_games(data)
+            return show(game)
+    if report:
+        fail("a link under PS4 backport tests has no firmware it works on yet")
+    with ListLock():
+        data = load_games()
+        game = find_game(data, a.id)
+        x = find_link(game, a.name, ("builds",))
+        if not x.get("named"):
+            fail("this one was found in the PS4 folder, so it would be listed there again. Give it a name of its own first (Rename)")
+        game["builds"].remove(x)
+        x.update({"target": x.pop("tier"), "status": "Needs testers"})
+        game["tests"] = [t for t in game["tests"] if not is_listing(t)] + [x]
+        save_games(data)
+        compat = load_json(PRIVATE / "compat.json", {})
+        if x["file"] in compat:
+            compat[x["file"]] = [r for r in compat[x["file"]] if r.get("result") != "Works"]
+            save_json(PRIVATE / "compat.json", compat)
+        print(f'"{x["label"]}" is back under PS4 backport tests')
         show(game)
 
 
@@ -290,7 +373,7 @@ def rename(a):
         old = x.get("label", "")
         x.update({"label": free_name(game, a.new, but=x), "named": True})
         save_games(data)
-        print(f'renamed "{old}" to "{x["label"]}"')
+        print(f'renamed "{old or "Backport update"}" to "{x["label"]}"')
         show(game)
 
 
@@ -304,13 +387,14 @@ def remove(a):
         if parse_name(zip_path.name) and zip_path.is_file() and any(d.is_dir() and zip_path.parent.samefile(d) for d in scanned):
             fail(f"this file is in {zip_path.parent}, so it would be found and listed again. "
                  "Move it out of that folder first, then remove it here")
-        game["tests"].remove(x)
-        if not game["tests"] and not game["builds"]:  # keep the game's place on the site
-            fw = re.search(r"\d+\.\d+", x.get("target", ""))
-            game["tests"] = [listing(listing_file(game["id"], game["title"], x["version"], fw.group(0) if fw else "5.05"),
-                                     x["version"], x["target"])]
+        game["tests" if any(x is t for t in game["tests"]) else "builds"].remove(x)
+        keep_place(game, x)
         save_games(data)
-        print(f'removed "{x["label"]}"; the file itself is still on VikingFile' if x.get("viking") else f'removed "{x["label"]}"')
+        compat = load_json(PRIVATE / "compat.json", {})
+        if compat.pop(x["file"], None) is not None:  # they were about this file, not about a later one with its name
+            save_json(PRIVATE / "compat.json", compat)
+        name = x.get("label") or "Backport update"
+        print(f'removed "{name}"; the file itself is still on VikingFile' if x.get("viking") else f'removed "{name}"')
         show(game)
 
 
@@ -330,12 +414,19 @@ def main():
     q.add_argument("--fw", default="5.05")
     q.set_defaults(fn=add)
     for cmd, fn, args in (("link", link, ("id", "name", "what")), ("rename", rename, ("id", "name", "new")),
-                          ("remove", remove, ("id", "name")), ("links", links, ("id",))):
+                          ("move", move, ("id", "name")), ("remove", remove, ("id", "name")), ("links", links, ("id",))):
         q = sub.add_parser(cmd)
         for x in args:
             q.add_argument(x)
         if cmd == "link":
-            q.add_argument("--confirmed", action="store_true")
+            to = q.add_mutually_exclusive_group()
+            to.add_argument("--confirmed", action="store_true")
+            to.add_argument("--ps4", action="store_true")
+        if cmd == "move":
+            q.add_argument("--to", choices=("ps4", "tests"), required=True)
+        if cmd in ("link", "move"):
+            q.add_argument("--fw", default="")
+            q.add_argument("--console", choices=("PS4", "PS4 Pro", "PS5"), default="PS4")
         q.set_defaults(fn=fn)
     a = p.parse_args()
     a.fn(a)

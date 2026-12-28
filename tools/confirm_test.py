@@ -30,12 +30,18 @@ def main():
     a.add_argument("--date", required=True)
     a.add_argument("--file", default="")
     a = a.parse_args()
+    print(confirm(a.id, a.fw, a.console, a.date, a.file))
+
+
+def confirm(gid, fw, console, date, file="", exact=False):
+    """exact: file is the whole file name. No fw: it moves without a test report, and the site says "Released"."""
     cfg = load_config()
     with ListLock():
         data = load_games()
-        game = next((g for g in data["games"] if g["id"] == a.id.upper()), None) or fail(f"{a.id} is not in the list")
-        hits = ([t for t in game["tests"] if is_ps4(a.id) and a.file and a.file.lower() == t.get("label", "").lower()]
-                or [t for t in game["tests"] if not (a.file and t.get("named")) and a.file.lower() in t["file"].lower()])
+        game = next((g for g in data["games"] if g["id"] == gid.upper()), None) or fail(f"{gid} is not in the list")
+        hits = [t for t in game["tests"] if t["file"] == file] if exact else (
+            [t for t in game["tests"] if is_ps4(gid) and file and file.lower() == t.get("label", "").lower()]
+            or [t for t in game["tests"] if not (file and t.get("named")) and file.lower() in t["file"].lower()])
         if len(hits) != 1:
             fail(f"{len(hits)} test builds match; name one with --file: "
                  f"{[t['label'] if t.get('named') else t['file'] for t in game['tests']]}")
@@ -48,7 +54,7 @@ def main():
             fail(f'the link "{clash["label"]}" already uses the file name {name}. Give this test a name of its own first: '
                  f'ps4_entry.py rename {game["id"]} "{item.get("label", "")}" "<name>"')
         info = {"tier": item["target"]} if named else parse_name(name) or fail(f"cannot make a library name from {item['file']}")
-        ps4 = is_ps4(a.id)
+        ps4 = is_ps4(gid)
         src = Path(item.get("local_path") or cfg["ps4_test_dirs"][0], "" if item.get("local_path") else item["file"])
         has_file = src.is_file() and not named
         main_dir = Path(cfg["ps4_dirs" if ps4 else "backport_dirs"][0])
@@ -59,8 +65,11 @@ def main():
         if not named and dst.exists() != bool(old and (not ps4 or old.get("local_path"))):
             fail(f"the list and the folder disagree about {dst}")
         if name != item["file"] and item.get("viking"):  # same upload, normal name, so its link stays valid
-            r = post_form(f"{API}/rename-file", {"hash": item["viking"].rsplit("/", 1)[1],
-                                                 "user": cfg["viking_user_hash"].strip(), "filename": name})
+            try:
+                r = post_form(f"{API}/rename-file", {"hash": item["viking"].rsplit("/", 1)[1],
+                                                     "user": cfg["viking_user_hash"].strip(), "filename": name})
+            except (OSError, ValueError):
+                fail("could not reach VikingFile. Check the internet connection and try again")
             if r.get("error") != "success":
                 fail(f"VikingFile did not rename the file: {r}")
         # An earlier PS4 test under the plain name (V1, when V2 is the one that works) makes way for this one.
@@ -68,7 +77,7 @@ def main():
         if earlier:
             z = Path(earlier["local_path"]) if earlier.get("local_path") else None
             if z and z.is_file():
-                to = main_dir / "_superseded" / f"{dst.stem} (test, replaced {a.date}).zip"
+                to = main_dir / "_superseded" / f"{dst.stem} (test, replaced {date}).zip"
                 if to.exists():
                     fail(f"already there: {to}")
                 to.parent.mkdir(parents=True, exist_ok=True)
@@ -81,7 +90,7 @@ def main():
         if old and not dst.exists():
             game["builds"].remove(old)
         elif old:
-            keep = main_dir / "_superseded" / f"{dst.stem} (replaced {a.date}).zip"
+            keep = main_dir / "_superseded" / f"{dst.stem} (replaced {date}).zip"
             if keep.exists():
                 fail(f"already there: {keep}")
             keep.parent.mkdir(exist_ok=True)
@@ -106,11 +115,11 @@ def main():
         game["builds"].sort(key=lambda b: (TIER_ORDER.get(b["tier"], 9), b["version"]))
         save_games(data)
         compat = load_json(PRIVATE / "compat.json", {})
-        report = {"fw": a.fw, "console": a.console, "result": "Works", "date": a.date}
+        report = [{"fw": fw, "console": console, "result": "Works", "date": date}] if fw else []
         # A replaced build's reports were about the older file.
-        compat[name] = ([] if old else [r for r in compat.get(name, []) if r != report]) + [report]
+        compat[name] = ([] if old else [r for r in compat.get(name, []) if r not in report]) + report
         save_json(PRIVATE / "compat.json", compat)
-    print(f"{name}: in the library as {info['tier']}, {'uses PSSR' if new.get('pssr') == 'yes' else 'no PSSR mark'}")
+    return f"{name}: in the library as {info['tier']}, {'uses PSSR' if new.get('pssr') == 'yes' else 'no PSSR mark'}"
 
 
 if __name__ == "__main__":

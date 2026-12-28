@@ -32,7 +32,7 @@ without the password a visitor only sees the lock screen. The cover images in
 
 ## The uploader app (Windows)
 
-`uploader\dist\Backport Archive Uploader 1.1.exe` does everything below with one button:
+`uploader\dist\Backport Archive Uploader 1.2.exe` does everything below with one button:
 
 1. Drop new backport ZIPs, DLC folders or test builds on the window (or onto the EXE), or use the
    Add buttons. They are copied into your backports / WORKING DLC / TESTING folders.
@@ -43,7 +43,9 @@ without the password a visitor only sees the lock screen. The cover images in
 
 **PS4 links:** on **Library**, pick a PS4 game (tick **PS4 only** to see just those) and press **Add or edit
 links**. Type any name, then paste a VikingFile link, choose a file, or drop files on the window; add as many
-as you like, and press **Upload & publish** when done. Each link gets its own LinkVault page. Full base game
+as you like, and press **Upload & publish** when done. **Site tab** decides where a link goes: **PS4 backport tests**
+or **PS4**; for PS4, give the console and firmware it works on, or leave the firmware empty and the site says
+"Released" instead of "Confirmed". **Move to PS4** does the same for a link that is already under the tests. Each link gets its own LinkVault page. Full base game
 and update packages are refused, because everyone with the site password could download them.
 
 **Library** shows every game with its LinkVault links (open or copy). **Settings** holds the

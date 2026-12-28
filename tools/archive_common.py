@@ -61,6 +61,11 @@ def typed_name(x) -> str:
     return x.get("label", "") if x.get("named") else ""
 
 
+def reports_of(file, compat) -> list:
+    """The test reports of one file that the site shows."""
+    return [r for r in compat.get(file, []) if isinstance(r, dict) and (r.get("fw") or r.get("console"))]
+
+
 def vault_groups(game):
     """Which links share one LinkVault page: (key in vaults.json, name to add to the title, items).
     PS5: one page per game. PS4: one page per link, because each has its own name on the site."""

@@ -663,12 +663,12 @@ void MainWindow::fillPending()
                 continue;
             auto* it = new QTreeWidgetItem;
             QString name = g.title;
-            if (i.kind == "test" && !i.label.isEmpty())
+            if ((i.kind == "test" || g.ps4()) && !i.label.isEmpty())
                 name += " · " + i.label;
             it->setText(0, name + "\n" + i.file);
             it->setToolTip(0, i.localPath.isEmpty() ? i.file : QDir::toNativeSeparators(i.localPath));
             it->setIcon(0, QIcon(thumb(g.thumb, 46)));
-            it->setText(1, g.ps4() && i.kind == "test" ? QStringLiteral("PS4 link") : kindText(i.kind, i.tier));
+            it->setText(1, g.ps4() && i.kind == "test" ? QStringLiteral("PS4 backport tests") : g.ps4() && i.kind == "build" ? QStringLiteral("PS4") : kindText(i.kind, i.tier));
             it->setText(2, humanSize(i.size));
             it->setData(0, Qt::UserRole, i.file);
             QString st = stateText(i.state);
@@ -766,7 +766,7 @@ void MainWindow::showGame(const QString& id)
         else if (i.kind == "test" && !i.label.isEmpty())
             head += " · " + i.label;
         if (i.state == "listing") {
-            html += QStringLiteral("<div style='color:#9a94b8'>No link yet. Press Add or edit links to add the first one.</div>");
+            html += QStringLiteral("<div style='color:#9a94b8'>No link under PS4 backport tests yet. Press Add or edit links to add one.</div>");
             continue;
         }
         const QString col = i.state == "published" ? "#78f5d0" : i.state == "missing" ? "#ff8fbf" : "#ffc857";

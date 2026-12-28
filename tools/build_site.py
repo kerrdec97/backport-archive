@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_config, load_games,
-                            is_ps4, load_json, save_json, typed_name, vault_groups)
+                            is_ps4, load_json, reports_of, save_json, typed_name, vault_groups)
 
 ITERATIONS = 310_000
 PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault", "tested", "pssr",
@@ -102,7 +102,7 @@ def main():
     compat = load_json(PRIVATE / "compat.json", {})
     for g in data["games"]:
         for x in g["builds"] + g.get("dlc", []) + g.get("fixes", []) + g.get("tests", []):
-            x["tested"] = [r for r in compat.get(x["file"], []) if isinstance(r, dict) and (r.get("fw") or r.get("console"))]
+            x["tested"] = reports_of(x["file"], compat)
     # Only the LinkVault link is published: the vault page lists VikingFile and the other hosts.
     for g in data["games"]:
         for x in g["builds"] + g.get("tests", []) if is_ps4(g["id"]) else []:

@@ -1,5 +1,7 @@
 #include "LinksDialog.h"
 
+#include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QFileDialog>
@@ -14,13 +16,16 @@
 #include <QMimeData>
 #include <QProcess>
 #include <QPushButton>
+#include <QRegularExpressionValidator>
 #include <QStyle>
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
 namespace {
-constexpr int FileRole = Qt::UserRole, NameRole = Qt::UserRole + 1;
+constexpr int FileRole = Qt::UserRole, NameRole = Qt::UserRole + 1, Ps4Role = Qt::UserRole + 2;
+const QString Ps4Tab = QStringLiteral("PS4"), TestsTab = QStringLiteral("PS4 backport tests");
+const QString UntestedHint = QStringLiteral("Leave the firmware empty if nobody has tested it. The site then says Released, not Confirmed, and the game stays under PS4 backport tests too.");
 
 QLabel* text(const QString& s, const char* name)
 {
@@ -28,6 +33,22 @@ QLabel* text(const QString& s, const char* name)
     l->setObjectName(name);
     l->setWordWrap(true);
     return l;
+}
+
+QComboBox* consoles()
+{
+    auto* c = new QComboBox;
+    c->addItems({"PS4", "PS4 Pro", "PS5"});
+    return c;
+}
+
+QLineEdit* firmware()
+{
+    auto* e = new QLineEdit;
+    e->setPlaceholderText("Firmware, for example 5.05");
+    e->setMaxLength(5);
+    e->setValidator(new QRegularExpressionValidator(QRegularExpression("\\d{1,2}\\.\\d{2}"), e));
+    return e;
 }
 }  // namespace
 
@@ -43,18 +64,22 @@ LinksDialog::LinksDialog(const ArchiveGame& game, const QString& python, const Q
     v->addWidget(text(game.title, "appTitle"));
 
     m_list = new QTreeWidget;
-    m_list->setColumnCount(3);
-    m_list->setHeaderLabels({"Name on the site", "File", "Size"});
+    m_list->setColumnCount(4);
+    m_list->setHeaderLabels({"Name on the site", "File", "Size", "Site tab"});
     m_list->setRootIsDecorated(false);
     m_list->header()->setStretchLastSection(false);
     m_list->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_list->header()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_list->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     connect(m_list, &QTreeWidget::itemSelectionChanged, this, &LinksDialog::updateButtons);
     v->addWidget(m_list, 1);
     auto* edit = new QHBoxLayout;
+    m_move = new QPushButton;
+    m_move->setObjectName("moveLink");
     m_rename = new QPushButton("Rename...");
     m_remove = new QPushButton("Remove");
+    edit->addWidget(m_move);
     edit->addWidget(m_rename);
     edit->addWidget(m_remove);
     edit->addStretch(1);
@@ -71,7 +96,13 @@ LinksDialog::LinksDialog(const ArchiveGame& game, const QString& python, const Q
     m_what = new QLineEdit;
     m_what->setPlaceholderText("Paste a VikingFile link, or drop a file on this window");
     m_what->setObjectName("linkWhat");
-    for (QLineEdit* e : {m_name, m_what})
+    m_tab = new QComboBox;
+    m_tab->addItems({TestsTab, Ps4Tab});
+    m_tab->setObjectName("linkTab");
+    m_console = consoles();
+    m_fw = firmware();
+    m_fw->setObjectName("linkFw");
+    for (QLineEdit* e : {m_name, m_what, m_fw})
         e->setAcceptDrops(false);  // the window takes the drop, or the box would get "file:///..."
     m_browse = new QPushButton("Choose file...");
     m_add = new QPushButton("Add");
@@ -81,6 +112,21 @@ LinksDialog::LinksDialog(const ArchiveGame& game, const QString& python, const Q
     g->addWidget(new QLabel("Link or file"), 1, 0);
     g->addWidget(m_what, 1, 1);
     g->addWidget(m_browse, 1, 2);
+    g->addWidget(new QLabel("Site tab"), 2, 0);
+    auto* tabRow = new QHBoxLayout;
+    tabRow->setSpacing(10);
+    tabRow->addWidget(m_tab);
+    m_works = new QWidget;
+    auto* works = new QHBoxLayout(m_works);
+    works->setContentsMargins(0, 0, 0, 0);
+    works->setSpacing(10);
+    works->addWidget(new QLabel("Works on"));
+    works->addWidget(m_console);
+    works->addWidget(m_fw, 1);
+    m_works->setToolTip(UntestedHint);
+    tabRow->addWidget(m_works, 1);
+    tabRow->addStretch(0);
+    g->addLayout(tabRow, 2, 1, 1, 2);
     g->setColumnStretch(1, 1);
     v->addLayout(g);
 
@@ -95,12 +141,21 @@ LinksDialog::LinksDialog(const ArchiveGame& game, const QString& python, const Q
     m_done = new QPushButton("Done");
     row->addWidget(m_done);
     v->addLayout(row);
-    for (QPushButton* b : {m_browse, m_rename, m_remove, m_done})
+    for (QPushButton* b : {m_browse, m_move, m_rename, m_remove, m_done})
         b->setAutoDefault(false);
     m_add->setDefault(true);
 
     connect(m_name, &QLineEdit::textChanged, this, &LinksDialog::updateButtons);
     connect(m_what, &QLineEdit::textChanged, this, &LinksDialog::updateButtons);
+    connect(m_fw, &QLineEdit::textChanged, this, &LinksDialog::updateButtons);
+    connect(m_tab, &QComboBox::currentIndexChanged, this, [this] {
+        m_fw->clear();
+        updateButtons();
+        if (!m_what->text().isEmpty() && m_name->text().isEmpty())
+            return;  // it still says which file needs a name
+        say(m_tab->currentText() == Ps4Tab ? UntestedHint : QString("It goes under PS4 backport tests until someone confirms it works."), "");
+    });
+    connect(m_move, &QPushButton::clicked, this, &LinksDialog::moveSelected);
     connect(m_browse, &QPushButton::clicked, this, [this] {
         const QString p = QFileDialog::getOpenFileName(this, "Choose the file to upload");
         if (!p.isEmpty())
@@ -109,15 +164,19 @@ LinksDialog::LinksDialog(const ArchiveGame& game, const QString& python, const Q
     // "--" ends the options, so a name may start with a dash.
     connect(m_add, &QPushButton::clicked, this, [this] {
         QStringList args = {"link"};
-        if (m_waiting) {
+        const bool ps4 = m_tab->currentText() == Ps4Tab;
+        if (ps4)
+            args << testedArgs(m_fw, m_console);
+        if (ps4 && m_waiting) {
             const auto a = QMessageBox::question(this, "Confirmed backport",
                                                  "This game has a confirmed backport without a link. Is this its file?\n\n"
-                                                 "Yes: it goes on the site as confirmed working.\nNo: it goes under PS4 backport tests.",
+                                                 "Yes: it becomes the download of that backport.\nNo: it is added to the PS4 tab next to it.",
                                                  QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No);
             if (a == QMessageBox::Cancel)
                 return;
-            if (a == QMessageBox::Yes)
-                args << "--confirmed";
+            args << (a == QMessageBox::Yes ? "--confirmed" : "--ps4");
+        } else if (ps4) {
+            args << "--ps4";
         }
         run(args + QStringList{"--", m_id, m_name->text().trimmed(), m_what->text().trimmed()}, true);
     });
@@ -130,13 +189,62 @@ LinksDialog::LinksDialog(const ArchiveGame& game, const QString& python, const Q
     });
     connect(m_remove, &QPushButton::clicked, this, [this] {
         const QString file = selected(FileRole), name = selected(NameRole);
-        if (QMessageBox::question(this, "Remove link", QStringLiteral("Take \"%1\" off this game?\n\nThe file itself is not deleted.").arg(name))
+        if (QMessageBox::question(this, "Remove link", QStringLiteral("Take \"%1\" off this game?\n\nIts test results go too. The file itself is not deleted.").arg(name))
             == QMessageBox::Yes)
             run({"remove", "--", m_id, file});
     });
     connect(m_done, &QPushButton::clicked, this, &LinksDialog::reject);
     updateButtons();
     run({"links", "--", m_id});
+}
+
+QStringList LinksDialog::testedArgs(const QLineEdit* fw, const QComboBox* console)
+{
+    const QString v = fw->text().trimmed();
+    return v.isEmpty() ? QStringList{} : QStringList{"--fw", v, "--console", console->currentText()};
+}
+
+// To PS4: asks what it works on. Back to the tests: only a check, for a link that was moved by mistake.
+void LinksDialog::moveSelected()
+{
+    const QString file = selected(FileRole), name = selected(NameRole);
+    if (selectedOnPs4()) {
+        if (QMessageBox::question(this, "Move link",
+                                  QStringLiteral("Move \"%1\" back to PS4 backport tests?\n\nIts \"works\" reports are taken off.").arg(name))
+            == QMessageBox::Yes)
+            run({"move", "--to", "tests", "--", m_id, file});
+        return;
+    }
+    QDialog d(this);
+    d.setWindowTitle("Move to PS4");
+    d.setMinimumWidth(440);
+    auto* v = new QVBoxLayout(&d);
+    v->setContentsMargins(22, 20, 22, 18);
+    v->setSpacing(12);
+    v->addWidget(text(QStringLiteral("What does \"%1\" work on?").arg(name), "section"));
+    auto* row = new QHBoxLayout;
+    QComboBox* console = consoles();
+    QLineEdit* fw = firmware();
+    row->addWidget(console);
+    row->addWidget(fw, 1);
+    v->addLayout(row);
+    v->addWidget(text(UntestedHint, "hint"));
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QPushButton* ok = box->button(QDialogButtonBox::Ok);
+    ok->setText("Move to PS4");
+    v->addWidget(box);
+    connect(fw, &QLineEdit::textChanged, &d, [=] { ok->setEnabled(fw->text().isEmpty() || fw->hasAcceptableInput()); });
+    connect(box, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    fw->setFocus();
+    if (d.exec() == QDialog::Accepted)
+        run(QStringList{"move", "--to", "ps4"} + testedArgs(fw, console) + QStringList{"--", m_id, file});
+}
+
+bool LinksDialog::selectedOnPs4() const
+{
+    const auto sel = m_list->selectedItems();
+    return !sel.isEmpty() && sel.first()->data(0, Ps4Role).toBool();
 }
 
 QString LinksDialog::selected(int role) const
@@ -148,11 +256,17 @@ QString LinksDialog::selected(int role) const
 void LinksDialog::updateButtons()
 {
     const bool idle = !m_proc;
-    m_add->setEnabled(idle && !m_name->text().trimmed().isEmpty() && !m_what->text().trimmed().isEmpty());
+    const bool ps4 = m_tab->currentText() == Ps4Tab;
+    m_works->setVisible(ps4);
+    m_add->setEnabled(idle && !m_name->text().trimmed().isEmpty() && !m_what->text().trimmed().isEmpty()
+                      && (!ps4 || m_fw->text().isEmpty() || m_fw->hasAcceptableInput()));
+    m_move->setText(selectedOnPs4() ? "Move to PS4 backport tests" : "Move to PS4...");
+    m_move->setEnabled(idle && !selected(FileRole).isEmpty());
     m_rename->setEnabled(idle && !selected(FileRole).isEmpty());
     m_remove->setEnabled(idle && !selected(FileRole).isEmpty());
     m_done->setEnabled(idle);
-    for (QWidget* w : {static_cast<QWidget*>(m_name), static_cast<QWidget*>(m_what), static_cast<QWidget*>(m_browse)})
+    for (QWidget* w : {static_cast<QWidget*>(m_name), static_cast<QWidget*>(m_what), static_cast<QWidget*>(m_browse),
+                       static_cast<QWidget*>(m_tab), m_works})
         w->setEnabled(idle);  // nothing typed while it works, or it would be cleared with the finished one
 }
 
@@ -168,13 +282,14 @@ void LinksDialog::fill(const QList<GameLink>& links)
     m_waiting = false;
     for (const GameLink& l : links) {
         m_waiting |= l.waiting;
-        auto* it = new QTreeWidgetItem({l.waiting ? QStringLiteral("Confirmed backport") : l.confirmed ? l.name + " (confirmed)" : l.name,
-                                        l.waiting ? QStringLiteral("No link yet") : l.file, humanSize(l.size)});
+        auto* it = new QTreeWidgetItem({l.waiting ? QStringLiteral("Confirmed backport") : l.name,
+                                        l.waiting ? QStringLiteral("No link yet") : l.file, humanSize(l.size),
+                                        l.confirmed ? Ps4Tab : TestsTab});
         it->setToolTip(1, l.file);
-        // A confirmed link is a release: it is not renamed or removed here.
-        if (!l.confirmed) {
+        if (!l.waiting) {
             it->setData(0, FileRole, l.file);
             it->setData(0, NameRole, l.name);
+            it->setData(0, Ps4Role, l.confirmed);
         }
         m_list->addTopLevelItem(it);
     }
@@ -206,6 +321,8 @@ void LinksDialog::run(const QStringList& args, bool clearInputs)
         updateButtons();
         if (ok) {
             fill(links);
+            if (reading && m_waiting)
+                m_tab->setCurrentText(Ps4Tab);  // most likely the file of that backport
             if (!reading) {
                 m_changed = true;
                 say(message, "ok");
@@ -213,6 +330,7 @@ void LinksDialog::run(const QStringList& args, bool clearInputs)
             if (clearInputs) {
                 m_name->clear();
                 m_what->clear();
+                m_fw->clear();
                 m_name->setFocus();
                 nextDropped();
             }

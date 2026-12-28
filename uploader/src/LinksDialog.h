@@ -5,6 +5,7 @@
 
 #include <QDialog>
 
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QProcess;
@@ -30,7 +31,10 @@ private:
     void updateButtons();
     void nextDropped();
     void say(const QString& text, const char* kind);
+    void moveSelected();
+    static QStringList testedArgs(const QLineEdit* fw, const QComboBox* console);
     QString selected(int role) const;  // FileRole or NameRole of the selected link
+    bool selectedOnPs4() const;
 
     QString m_id, m_python, m_script;
     bool m_changed = false;
@@ -42,6 +46,9 @@ private:
     QTreeWidget* m_list = nullptr;
     QLineEdit* m_name = nullptr;
     QLineEdit* m_what = nullptr;
-    QPushButton *m_browse = nullptr, *m_add = nullptr, *m_rename = nullptr, *m_remove = nullptr, *m_done = nullptr;
+    QComboBox *m_tab = nullptr, *m_console = nullptr;  // the site tab of a new link; what it works on
+    QLineEdit* m_fw = nullptr;
+    QWidget* m_works = nullptr;  // m_console and m_fw, only for the PS4 tab
+    QPushButton *m_browse = nullptr, *m_add = nullptr, *m_move = nullptr, *m_rename = nullptr, *m_remove = nullptr, *m_done = nullptr;
     QLabel* m_note = nullptr;
 };
