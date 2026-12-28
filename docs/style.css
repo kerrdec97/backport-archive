@@ -791,6 +791,8 @@ code { font-family: var(--mono); font-size: 12.5px; background: var(--bg-2); bor
 .ps4-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .ps4-link b { overflow-wrap: anywhere; }
 .ps4-link:last-child { padding-bottom: 0; }
+.ps4-originals { padding: 6px 16px 14px; }
+.ps4-originals .ps4-link:first-child { border-top: 0; }
 .ps4-link-act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 @media (max-width: 720px) {
   .ps4-card, .ps4-link { grid-template-columns: 1fr; }

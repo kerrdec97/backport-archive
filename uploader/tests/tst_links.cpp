@@ -110,7 +110,7 @@ void TestLinks::addRenameRemove()
     const QString a = file("my files.zip", "one"), a2 = file("other/my files.zip", "two"), b = file("restore.bin", "two");
     add(d.get(), "Backport 1", a);
     add(d.get(), "Backport 2", a);  // the same file again
-    QVERIFY2(note(d.get()).contains("already under PS4 tests"), qPrintable(note(d.get())));
+    QVERIFY2(note(d.get()).contains("already under PS4 backport tests"), qPrintable(note(d.get())));
     add(d.get(), "Backport 2", a2);
     add(d.get(), QString::fromUtf8("-Original files \xC3\xA4"), QDir::toNativeSeparators(b));
     QCOMPARE(list->topLevelItemCount(), 3);

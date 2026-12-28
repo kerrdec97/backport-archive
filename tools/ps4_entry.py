@@ -1,15 +1,16 @@
 """PS4 listings: add a game from its param.sfo now, then as many named links as needed.
 
   python tools/ps4_entry.py add "<param.sfo>" ["<update's param.sfo>"] [--fw 5.05]
-  python tools/ps4_entry.py add CUSA26605 --title "The Pedestrian" --version 01.01
+  python tools/ps4_entry.py add CUSA26605 --title "The Pedestrian" --base 01.00 --update 01.01
   python tools/ps4_entry.py link CUSA26605 "Backport 1" https://vikingfile.com/f/XXXXXXXXXX
   python tools/ps4_entry.py link CUSA26605 "DLC test" "D:\\files\\my test.zip"
   python tools/ps4_entry.py rename CUSA26605 "Backport 1" "Backport 1 (saves fixed)"
   python tools/ps4_entry.py remove CUSA26605 "Backport 1"
 
-add     puts the game under "PS4 tests" with its name and version, and "Link coming soon". Give the
+add     puts the game under "PS4" and "PS4 backport tests" with its name and version, and "Link coming soon". Give the
         update's param.sfo too (or alone) when there is one. --fw is the lowest PS4 firmware the
-        backport is made for (default 5.05). Running it again updates the listing.
+        backport is made for (default 5.05). Running it again updates the listing. The site shows the
+        original base and update versions this was given; without them it shows only the backport.
 link    adds a link under any name: a VikingFile link, or a file on this PC, which upload_viking.py
         uploads. Full base game and update packages are refused: everyone with the site password
         could download them.
@@ -84,9 +85,15 @@ def add(a):
             fail(f"these are two different games: {gid} and {sfo['TITLE_ID']}")
         gid, title = sfo["TITLE_ID"], title or clean_title(sfo["TITLE"])
         versions["update" if sfo.get("CATEGORY", "").startswith("gp") else "base"] = sfo["APP_VER"]
-    version = a.version or versions.get("update") or versions.get("base")
+    versions |= {k: v for k, v in (("base", a.base), ("update", a.update)) if v}
+    known = game_index(load_games()).get(gid, {}).get("originals", {})
+    # Only the base or only the update given: the other stays, unless this base is already newer than that update.
+    originals = {"base": versions.get("base") or known.get("base", ""), "update": versions.get("update") or known.get("update", "")}
+    if not versions.get("update") and originals["update"] <= versions.get("base", ""):
+        originals["update"] = ""
+    version = a.version or originals["update"] or originals["base"]
     if not (gid and title and version):
-        fail("give a param.sfo, or a title ID with --title and --version")
+        fail("give a param.sfo, or a title ID with --title and --base or --update")
     # The name the ZIP will have, so a later scan of the real file fills in this same entry.
     file = listing_file(gid, title, version, a.fw)
     info = parse_name(file) or fail(f"cannot make a file name from this: {file}")
@@ -94,8 +101,10 @@ def add(a):
         data = load_games()
         idx = game_index(data)
         if any(b["file"] == file for b in idx.get(gid, {}).get("builds", [])):
-            fail(f"already confirmed and in PS4 backports: {file}")
+            fail(f"this backport is already confirmed: {file}")
         game = get_game(data, idx, gid, title)
+        if any(originals.values()):  # what people own: the base game and its update, or one full download
+            game["originals"] = originals
         tests = game.setdefault("tests", [])
         linked = [t for t in tests if not is_listing(t)]
         for t in linked:
@@ -103,7 +112,8 @@ def add(a):
         if not linked:
             game["tests"] = [listing(file, version, info["tier"])]
         save_games(data)
-        print(f"listed under PS4 tests: {title} ({gid}) {version}, {info['tier']}")
+        print(f"listed under PS4 and PS4 backport tests: {title} ({gid}) {version}, {info['tier']}; "
+              f"original base {originals['base'] or 'not known'}, original update {originals['update'] or 'none'}")
         show(game)
 
 
@@ -237,7 +247,7 @@ def link(a):
         same = next((t for t in game["tests"] if path and Path(t.get("local_path") or "-").exists()
                      and path.samefile(t["local_path"])), None)
         if same and (a.confirmed or same.get("named") and not same.get("viking")):
-            fail(f'this file is already under PS4 tests as "{same["label"]}"')
+            fail(f'this file is already under PS4 backport tests as "{same["label"]}"')
         if same and not same.get("named"):  # found by the scan before: that entry takes the name
             same.update({"label": name, "named": True})
             save_games(data)
@@ -315,6 +325,8 @@ def main():
     q.add_argument("what", nargs="+")
     q.add_argument("--title", default="")
     q.add_argument("--version", default="")
+    q.add_argument("--base", default="")
+    q.add_argument("--update", default="")
     q.add_argument("--fw", default="5.05")
     q.set_defaults(fn=add)
     for cmd, fn, args in (("link", link, ("id", "name", "what")), ("rename", rename, ("id", "name", "new")),

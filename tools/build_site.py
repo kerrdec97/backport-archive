@@ -77,7 +77,7 @@ def group_versions(games, groups):
         main["versions"] = [{"id": m["id"], "region": m["region"],
                              "title": m["title"] if fold_title(m["title"]) != fold_title(main["title"]) else ""}
                             for m in members]
-        for part in ("builds", "dlc", "fixes", "tests"):
+        for part in ("builds", "dlc", "fixes", "tests", "originals"):
             main[part] = [x for m in members for x in m[part]]
         main["notes"] = "\n".join(m["notes"] for m in members if m["notes"])
         out.append(main)
@@ -124,6 +124,8 @@ def main():
             "builds": tag(g["builds"], PUBLIC_BUILD_KEYS),
             "dlc": tag(g.get("dlc", []), PUBLIC_DLC_KEYS),
             "fixes": tag(g.get("fixes", []), PUBLIC_FIX_KEYS),
+            "originals": [dict({k: g["originals"].get(k, "") for k in ("base", "update")}, pid=g["id"])]
+                         if is_ps4(g["id"]) and g.get("originals") else [],
             "tests": tag(g.get("tests", []), PUBLIC_TEST_KEYS),
             "details": {k: v for k, v in details.get(g["id"], {}).items() if k in PUBLIC_DETAIL_KEYS},
         })

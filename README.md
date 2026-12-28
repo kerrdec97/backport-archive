@@ -26,7 +26,7 @@ without the password a visitor only sees the lock screen. The cover images in
 - `backport_dirs`: folders whose top-level backport ZIPs are archived.
 - `dlc_dirs`: folders whose sub-folders (`Title (PPSA12345 01.000.000)`) become DLC packs.
 - `test_dirs`: folders of test builds for the **Testing** tab (default `BACKPORT\backports\TESTING`).
-- `ps4_dirs`, `ps4_test_dirs`: folders of PS4 backport ZIPs for the **PS4 backports** and **PS4 tests** pages
+- `ps4_dirs`, `ps4_test_dirs`: folders of PS4 backport ZIPs for the **PS4** (confirmed) and **PS4 backport tests** pages
   (default `BACKPORT\backports\PS4` and `BACKPORT\backports\PS4 TESTING`).
 - `linkvault_api_key`: your LinkVault API key (link-vault.org > API).
 

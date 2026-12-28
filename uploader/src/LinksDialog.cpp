@@ -112,7 +112,7 @@ LinksDialog::LinksDialog(const ArchiveGame& game, const QString& python, const Q
         if (m_waiting) {
             const auto a = QMessageBox::question(this, "Confirmed backport",
                                                  "This game has a confirmed backport without a link. Is this its file?\n\n"
-                                                 "Yes: it goes on the site as confirmed working.\nNo: it goes under PS4 tests.",
+                                                 "Yes: it goes on the site as confirmed working.\nNo: it goes under PS4 backport tests.",
                                                  QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No);
             if (a == QMessageBox::Cancel)
                 return;
