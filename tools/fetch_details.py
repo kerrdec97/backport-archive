@@ -6,7 +6,7 @@
   python tools/fetch_details.py PPSA28502 PPSA12544   just these games
 
 Sources:
-  prosperopatches.com  - the game's PlayStation Store content ID (by title ID)
+  prosperopatches.com  - the game's PlayStation Store content ID (by title ID; PS4: orbispatches.com)
   PlayStation Store    - official trailer, star rating, age rating (PEGI/ESRB...),
                          genres, release date, publisher, description, screenshots
   HowLongToBeat        - hours to beat (main story / main + extras / completionist)
@@ -22,7 +22,7 @@ import time
 import urllib.error
 import urllib.request
 
-from archive_common import PRIVATE, load_games, load_json, save_json
+from archive_common import PRIVATE, load_games, load_json, patches_site, save_json
 
 DETAILS = PRIVATE / "details.json"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -38,7 +38,7 @@ def get(url, headers=None, data=None, timeout=30):
 # ---------- content ID ----------
 def content_ids(gid: str):
     """Every store ID under this title ID, most likely base game first."""
-    page = get(f"https://prosperopatches.com/{gid}").decode("utf-8", "replace")
+    page = get(f"https://{patches_site(gid)}/{gid}").decode("utf-8", "replace")
     ids = re.findall(r"\b([A-Z]{2}\d{4}-" + gid + r"_00-[A-Z0-9]{16})\b", page)
     # The base game's ID is the one that appears most (add-ons each appear once or twice).
     return sorted(set(ids), key=lambda i: -ids.count(i))

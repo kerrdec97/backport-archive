@@ -35,6 +35,9 @@ DEFAULT_CONFIG = {
     "test_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports\TESTING"],
     # Confirmed fixes that go with a game's backport (a payload, a patch): shown on the game's page.
     "fix_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports\FIXES"],
+    # PS4 backports (CUSA title IDs): confirmed ones, and builds that still need a console test.
+    "ps4_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports\PS4"],
+    "ps4_test_dirs": [r"C:\Users\Decla\Documents\BACKPORT\backports\PS4 TESTING"],
 }
 
 # DLC folder: "The Chant (PPSA03618 01.005.000)"
@@ -52,6 +55,21 @@ NAME_RE = re.compile(
     r"^(?P<tier>.+?)\s+(?P<id>PPSA\d{5})\s+(?P<title>.+?)\s+\((?P<ver>\d{2}\.\d{3}\.\d{3})\)\s+backport files\.zip$",
     re.IGNORECASE,
 )
+# "PS4 5.05 CUSA26605 The Pedestrian (01.01) backport files.zip"; a later test build adds a
+# label: "... backport files V2.zip"
+PS4_NAME_RE = re.compile(
+    r"^PS4\s+(?P<fw>\d{1,2}\.\d{2})\s+(?P<id>CUSA\d{5})\s+(?P<title>.+?)\s+\((?P<ver>\d{2}\.\d{2})\)\s+backport files(?P<label>(?:\s.+?)?)\.zip$",
+    re.IGNORECASE,
+)
+
+
+def is_ps4(gid: str) -> bool:
+    return gid.upper().startswith("CUSA")
+
+
+def patches_site(gid: str) -> str:
+    """The patch listing that knows this title ID (same page layout for both consoles)."""
+    return "orbispatches.com" if is_ps4(gid) else "prosperopatches.com"
 
 
 def normalise_tier(raw: str) -> str:
@@ -68,6 +86,10 @@ def normalise_tier(raw: str) -> str:
 
 
 def parse_name(filename: str):
+    m = PS4_NAME_RE.match(filename)
+    if m:
+        return {"tier": f"PS4 {m.group('fw')}+", "id": m.group("id").upper(),
+                "title": m.group("title").strip(), "version": m.group("ver"), "label": m.group("label").strip()}
     m = NAME_RE.match(filename)
     if not m:
         return None

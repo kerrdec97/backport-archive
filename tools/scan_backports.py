@@ -14,10 +14,16 @@ Fixes: a ZIP in a "fix_dirs" folder, named like
   PPSA01547 Grand Theft Auto VI (01.003.001) Please Wait fix.zip
 is a confirmed fix that goes with that game's backport. A text file next to it
 whose name starts with the ZIP's name ("... Please Wait fix notes.txt") is shown as its note.
+PS4: a ZIP in a "ps4_dirs" (confirmed) or "ps4_test_dirs" (needs testers) folder, named like
+  PS4 5.05 CUSA26605 The Pedestrian (01.01) backport files.zip
+(5.05 = the lowest PS4 firmware it is made for). A later test build of the same game needs its own
+name: "... backport files V2.zip". The text file next to it is its note; a line
+"Needs: base game 01.00 and update 01.01" in it says what people must already own.
 
 Existing links and notes are kept. Files that have gone from the drive stay
 in the list: that is the point of the archive.
 """
+import glob
 import hashlib
 import os
 import re
@@ -27,7 +33,7 @@ import zipfile
 from pathlib import Path
 
 from archive_common import (DLC_DIR_RE, DLC_ZIPS, ListLock, fail, game_index, human_size, load_config,
-                            load_games, new_game, parse_name, save_games)
+                            is_ps4, load_games, new_game, parse_name, save_games)
 
 TIER_ORDER = {"FW 4.xx": 0, "FW 4.xx standalone": 1, "FW 5.xx+": 2, "PS5 Pro 9.xx+": 3}
 
@@ -65,7 +71,7 @@ def upsert(items, path: Path, extra: dict, stamp=None) -> str:
     if item is None:
         item = {"file": path.name, "viking": "", "vault": ""}
         items.append(item)
-    elif item.get("viking"):
+    elif item.get("viking") and item.get("stamp"):  # no stamp: added by ps4_entry.py before the file was here
         # The file changed after it was uploaded: the old link holds the old file.
         item["viking_old"] = item["viking"]
         item["viking"] = ""
@@ -82,10 +88,61 @@ def add_backport(data, idx, path: Path) -> str:
     info = parse_name(path.name)
     if not info:
         return "skip"
+    if is_ps4(info["id"]):
+        return add_ps4(data, idx, path)
     game = get_game(data, idx, info["id"], info["title"])
     r = upsert(game["builds"], path, {"tier": info["tier"], "version": info["version"]})
     game["builds"].sort(key=lambda b: (TIER_ORDER.get(b["tier"], 9), b["version"]))
     return r
+
+
+def side_notes(path: Path) -> list:
+    """The text files that belong to this ZIP: named after it, and not after a longer-named ZIP next to it."""
+    longer = [z.stem.lower() for z in path.parent.glob(glob.escape(path.stem) + "*.zip") if z.stem != path.stem]
+    return [t for t in sorted(path.parent.glob(glob.escape(path.stem) + "*.txt"))
+            if not any(t.name.lower().startswith(z) for z in longer)]
+
+
+def in_ps4_library(path: Path) -> bool:
+    """Only a PS4 ZIP in a "ps4_dirs" folder counts as confirmed; anywhere else it is a test."""
+    return path.resolve().parent in [Path(d).resolve() for d in load_config()["ps4_dirs"]]
+
+
+def add_ps4(data, idx, path: Path, test=False) -> str:
+    """A PS4 backport ZIP: the backport only. The base game and update it needs are named, not archived."""
+    info = parse_name(path.name)
+    if not info or not is_ps4(info["id"]):
+        return "skip"
+    test = test or not in_ps4_library(path)
+    if info["label"] and not test:
+        print(f'A confirmed PS4 build has no text after "backport files": {path.name}')
+        return "skip"
+    # Links and test reports are kept by file name, so a test and a confirmed build never share one.
+    other = (idx.get(info["id"]) or {}).get("builds" if test else "tests", [])
+    if any(b["file"].lower() == path.name.lower() for b in other):
+        print(f'A confirmed build already has this name; call the new test "{path.stem} V2.zip"' if test
+              else "This is still listed as a test: put it back and run confirm_test.py to move it")
+        return "skip"
+    extra = {"version": info["version"]}
+    extra |= {"target": info["tier"], "label": f"backport files {info['label']}".strip()} if test else {"tier": info["tier"]}
+    side = side_notes(path)
+    if side:
+        text = side[0].read_text(encoding="utf-8-sig", errors="replace").strip()
+        needs = re.search(r"(?im)^needs:[ \t]*(.+)$", text)
+        extra["needs"] = needs.group(1).strip() if needs else ""
+        extra["notes"] = (text.replace(needs.group(0), "", 1) if needs else text).strip()[:1500]
+    game = get_game(data, idx, info["id"], info["title"])
+    rows = game.setdefault("tests" if test else "builds", [])
+    if not (extra.get("needs") or any(b["file"] == path.name and b.get("needs") for b in rows)):
+        print(f'No "Needs:" line for {path.name}: add it to a text file next to the ZIP')
+    r = upsert(rows, path, extra)
+    if test:
+        next(d for d in rows if d["file"] == path.name).setdefault("status", "Needs testers")
+    return r
+
+
+def add_ps4_test(data, idx, path: Path) -> str:
+    return add_ps4(data, idx, path, test=True)
 
 
 def describe_folder(files, root: Path) -> str:
@@ -224,6 +281,8 @@ def add_test_folder(data, idx, folder: Path) -> str:
 
 
 def add_test_zip(data, idx, path: Path) -> str:
+    if is_ps4((parse_name(path.name) or {}).get("id", "")):
+        return add_ps4(data, idx, path, test=True)
     info = parse_test_name(path.name, idx)
     if not info:
         return "skip"
@@ -292,6 +351,10 @@ def scan(cfg):
         for d in map(Path, cfg.get("fix_dirs", [])):
             d.mkdir(parents=True, exist_ok=True)
             jobs += [(add_fix_zip, p) for p in sorted(d.iterdir()) if p.is_file() and p.suffix.lower() == ".zip"]
+        for key, fn in (("ps4_dirs", add_ps4), ("ps4_test_dirs", add_ps4_test)):
+            for d in map(Path, cfg.get(key, [])):
+                d.mkdir(parents=True, exist_ok=True)
+                jobs += [(fn, p) for p in sorted(d.iterdir()) if p.is_file() and p.suffix.lower() == ".zip"]
     if not jobs:
         fail("nothing to scan")
     counts = {"new": 0, "changed": 0, "same": 0, "skip": 0}
@@ -302,7 +365,7 @@ def scan(cfg):
         r = fn(data, idx, p)
         counts[r] += 1
         if r == "skip":
-            print(f"Name not recognised, skipped: {p.name}")
+            print(f"{'Skipped' if is_ps4((parse_name(p.name) or {}).get('id', '')) else 'Name not recognised, skipped'}: {p.name}")
         elif r != "same":
             print(f"{r:8} {p.name}")
     save_games(data)

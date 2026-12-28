@@ -2,8 +2,9 @@
 
   python tools/fetch_covers.py          only games without a cover
   python tools/fetch_covers.py --all    fetch again for every game
+  python tools/fetch_covers.py CUSA26605   just these games
 
-Source: prosperopatches.com, looked up by title ID. Saves
+Source: prosperopatches.com (PS4 games: orbispatches.com), looked up by title ID. Saves
 docs/covers/<ID>.webp (square cover) and docs/covers/<ID>_bg.webp (wide
 background), resized so the repo stays small. Also fills in the region and
 publisher in games.json when they are empty.
@@ -18,7 +19,7 @@ import urllib.request
 
 from PIL import Image
 
-from archive_common import COVERS, PRIVATE, ListLock, load_games, load_json, save_games
+from archive_common import COVERS, PRIVATE, ListLock, load_games, load_json, patches_site, save_games
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) backport-archive"}
 # First two letters of the store content ID. "B" codes are the newer publisher IDs of the same
@@ -78,8 +79,9 @@ def store_fallback(gid: str) -> str:
 
 def fetch_one(game) -> str:
     gid = game["id"]
-    page = get(f"https://prosperopatches.com/{gid}").decode("utf-8", "replace")
-    urls = set(re.findall(r"https://cdn\.prosperopatches\.com/titles/[^\"')\s]+?/(?:icon0|pic0)\.(?:webp|png|jpg)", page))
+    site = patches_site(gid)
+    page = get(f"https://{site}/{gid}").decode("utf-8", "replace")
+    urls = set(re.findall(r"https://cdn\." + re.escape(site) + r"/titles/[^\"')\s]+?/(?:icon0|pic0)\.(?:webp|png|jpg)", page))
     icon = next((u for u in urls if "/icon0." in u), None)
     pic = next((u for u in urls if "/pic0." in u), None)
     got = []
@@ -119,7 +121,8 @@ def main():
     redo = "--all" in sys.argv
     COVERS.mkdir(parents=True, exist_ok=True)
     data = load_games()
-    todo = [g for g in data["games"] if redo or not (COVERS / f"{g['id']}.webp").exists()]
+    ids = {a.upper() for a in sys.argv[1:] if re.fullmatch(r"(PPSA|CUSA)\d{5}", a, re.IGNORECASE)}
+    todo = [g for g in data["games"] if (g["id"] in ids if ids else redo or not (COVERS / f"{g['id']}.webp").exists())]
     print(f"{len(todo)} games to fetch")
     missing = []
     for i, g in enumerate(todo, 1):

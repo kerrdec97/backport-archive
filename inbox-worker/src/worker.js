@@ -246,7 +246,7 @@ export default {
 
     const get = (re) => (rows.find(([l]) => re.test(l)) || [])[1] || "";
     const game = get(/^game/i).split("\n")[0].slice(0, 80);
-    const id = (get(/title id/i).match(/PPSA\d{5}/i) || [""])[0].toUpperCase();
+    const id = (get(/title id/i).match(/(?:PPSA|CUSA)\d{5}/i) || [""])[0].toUpperCase();
     const title = `[${type.name}] ${game || "No game given"}${id ? " (" + id + ")" : ""}`;
     const body = [
       `**${type.name}** sent from the Backport Archive site.`,

@@ -126,6 +126,8 @@ def main():
             "dlc_dirs": cfg.get("dlc_dirs", []),
             "test_dirs": cfg.get("test_dirs", []),
             "fix_dirs": cfg.get("fix_dirs", []),
+            "ps4_dirs": cfg.get("ps4_dirs", []),
+            "ps4_test_dirs": cfg.get("ps4_test_dirs", []),
         },
         "site": {
             "url": site_url(), "built": built, "readable": pub is not None,

@@ -1,7 +1,8 @@
 "use strict";
 /* Backport Archive: one-page app over the encrypted archive list.
    Routes (hash): #/  #/library?q=&fw=&genre=&type=&sort=&view=  #/recent  #/top  #/dlc  #/testing
-   #/tools  #/tools/<slug>  #/game/<ID>. Old links (#PPSA12345) open the game page. */
+   #/ps4  #/ps4-tests  #/tools  #/tools/<slug>  #/game/<ID>. Old links (#PPSA12345) open the game page.
+   PS4 games (CUSA IDs) live in state.ps4; state.games is PS5 only, so PS5 pages and counts never mix them in. */
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -16,7 +17,7 @@
   const GUI_ISSUE = "https://github.com/kerrdec97/PS5-Backport-GUI/issues/new?template=bug_report.yml";
   const SUPPORT_TEXT = "Every backport here takes hours to make: finding the fix, building it and testing it, and I share them all for free. If they've helped you and you're able to, a tip on Ko-fi helps me keep it going. Thank you either way.";
 
-  const state = { games: [], projects: [], built: "", byId: new Map() };
+  const state = { games: [], ps4: [], projects: [], built: "", byId: new Map() };
 
   // ---------- helpers ----------
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -69,10 +70,14 @@
     pro: { badge: "PRO 9.xx+", name: "PS5 Pro 9.xx+", target: "PS5 Pro on firmware 9.xx and above", cls: "pro",
       blurb: "Keeps PS5 Pro features such as PSSR. Pro owners on 9.xx or above should use this build." },
   };
-  const tierKey = (t) => (/pro/i.test(t) ? "pro" : /5/.test(t) ? "fw5" : "fw4");
+  // PS4 tiers carry their own firmware ("PS4 5.05+"), so the tier text is its own key.
+  const tierKey = (t) => (/^PS4 /i.test(t) ? t : /pro/i.test(t) ? "pro" : /5/.test(t) ? "fw5" : "fw4");
+  const tierInfo = (key) => TIERS[key] || { badge: key, name: key, target: `PS4 firmware ${key.replace(/^PS4 |\+$/g, "")} and above`, cls: "ps4" };
+  const ps4Fw = (t) => (/^PS4 /i.test(t) ? parseFloat(t.slice(4)) : 0); // lowest firmware first
   const isStandalone = (t) => /standalone/i.test(t || "");
-  const fwBadge = (key, extra = "") => `<span class="badge ${TIERS[key].cls}" title="${esc(TIERS[key].target)}">${TIERS[key].badge}${extra}</span>`;
+  const fwBadge = (key, extra = "") => `<span class="badge ${tierInfo(key).cls}" title="${esc(tierInfo(key).target)}">${esc(tierInfo(key).badge)}${extra}</span>`;
   function hardware(key, g) {
+    if (g.ps4) return "Made for PS4 and PS4 Pro; for PS5, see the test reports";
     if (key === "pro") return "PS5 Pro only";
     return g.hasPro ? "PS5 (Pro owners: use the PRO 9.xx+ build)" : "PS5 and PS5 Pro";
   }
@@ -132,14 +137,14 @@
   // ---------- data ----------
   const GENRE_MERGE = { "Simulator": "Simulation", "シミュレーション": "Simulation", "アドベンチャー": "Adventure" };
   function open(data) {
-    state.games = data.games.map((g) => {
+    const all = data.games.map((g) => {
       g.builds = g.builds || []; g.tests = g.tests || []; g.dlc = g.dlc || []; g.fixes = g.fixes || []; g.details = g.details || {};
       g.versions = g.versions && g.versions.length ? g.versions : [{ id: g.id, region: g.region, title: "" }];
       const items = [...g.builds, ...g.dlc, ...g.fixes, ...g.tests];
       const genres = [...new Set((g.details.genres || []).map((x) => GENRE_MERGE[x] || x))];
       return {
-        ...g, genres,
-        tiers: [...new Set(g.builds.map((b) => tierKey(b.tier)))].sort((a, b) => Object.keys(TIERS).indexOf(a) - Object.keys(TIERS).indexOf(b)),
+        ...g, genres, ps4: /^CUSA/i.test(g.id),
+        tiers: [...new Set(g.builds.map((b) => tierKey(b.tier)))].sort((a, b) => Object.keys(TIERS).indexOf(a) - Object.keys(TIERS).indexOf(b) || ps4Fw(a) - ps4Fw(b)),
         hasPro: g.builds.some((b) => tierKey(b.tier) === "pro"),
         hasPssr: g.builds.some((b) => b.pssr === "yes"),
         _items: items,
@@ -150,23 +155,33 @@
         _newest: items.length ? when(newestOf(items)) : "",
       };
     });
+    state.games = all.filter((g) => !g.ps4);
+    state.ps4 = all.filter((g) => g.ps4);
     state.byId = new Map();
-    for (const g of state.games) for (const v of g.versions) state.byId.set(v.id, g);
+    for (const g of all) for (const v of g.versions) state.byId.set(v.id, g);
     state.projects = data.projects || [];
     state.built = data.built;
     $("#lock").hidden = true; $("#app").hidden = false;
     $("#pw").value = "";
     fillShell();
     wire();
-    if (/^#PPSA\d{5}$/i.test(location.hash)) history.replaceState(null, "", "#/game/" + location.hash.slice(1).toUpperCase());
+    if (/^#(PPSA|CUSA)\d{5}$/i.test(location.hash)) history.replaceState(null, "", "#/game/" + location.hash.slice(1).toUpperCase());
     route();
   }
   const gameOf = (id) => state.byId.get(String(id || "").toUpperCase());
-  const testRows = () => state.games.flatMap((g) => g.tests.map((x, i) => ({ g, x, i }))).sort((a, b) => when(b.x).localeCompare(when(a.x)));
+  const testRows = (games = state.games) => games.flatMap((g) => g.tests.map((x, i) => ({ g, x, i }))).sort((a, b) => when(b.x).localeCompare(when(a.x)));
   const pssrBadge = (text) => `<span class="badge pro" title="This game uses PSSR, the PS5 Pro's AI upscaler">${text}</span>`;
   const testBadge = (x) => `<span class="badge hot">${/pro/i.test(x.target) ? "PS5 PRO TEST" : "NEEDS TESTING"}</span>${x.pssr === "yes" ? pssrBadge("USES PSSR") : ""}`;
   const testActions = ({ g, x, i }) => `${linked(x) ? `<a class="btn btn-hot btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}Download</a>` : `<span class="not-up">Link coming soon</span>`}
     <button class="btn btn-sm" data-test-result="${esc(g.id)}:${i}">Send test result</button>`;
+  const needsHTML = (x) => (x.needs ? `<div class="dl-needs"><b>You need your own copy:</b> ${esc(x.needs)}</div>` : "");
+  const testCard = (r) => { const { g, x } = r; return `<article class="panel item-card test-card" data-pssr="${esc(x.pssr || "")}" data-find="${esc((g.title + " " + (x.pid || g.id)).toLowerCase())}">
+        <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
+        <div class="item-body"><div class="hero-badges">${testBadge(x)}<span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
+          <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
+          <div class="item-sub"><span class="mono">${esc(x.pid || g.id)}</span>${x.target ? `<span>For ${esc(x.target)}</span>` : ""}${x.version ? `<span>Version ${esc(x.version)}</span>` : ""}${g.ps4 && x.label && x.label !== "backport files" ? `<span>${esc(x.label)}</span>` : ""}${x.size ? `<span>${size(x.size)}</span>` : ""}${x.added ? `<span>Added ${esc(x.added)}</span>` : ""}</div>
+          ${needsHTML(x)}${x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : `<div class="item-sub"><span>${esc(x.file)}</span></div>`}</div>
+        <div class="item-actions">${testActions(r)}</div></article>`; };
 
   function fillShell() {
     const g = state.games;
@@ -182,6 +197,13 @@
     tb.hidden = !tests;
     $("#test-pill-text").textContent = `${plural(tests, "build")} ${tests === 1 ? "needs" : "need"} testers`;
     $("#nc-tools").textContent = state.projects.length || "";
+    // A browser can still hold the page from before the PS4 links were added.
+    if ($("#nc-ps4") && $("#nc-ps4-tests")) {
+      const ps4Tests = testRows(state.ps4).length;
+      $("#nc-ps4").textContent = state.ps4.filter((x) => x.builds.length).length || "";
+      $("#nc-ps4-tests").textContent = ps4Tests || "";
+      $("#nc-ps4-tests").classList.toggle("hot", ps4Tests > 0);
+    }
     $("#side-stats").innerHTML = [[g.filter((x) => x.builds.length).length, "Games"], [builds, "Builds"], [dlc, "DLC packs"], [size(total), "Archived"]]
       .map(([n, l]) => `<div><b>${esc(n)}</b><span>${l}</span></div>`).join("");
     $("#built").textContent = `List updated ${state.built}`;
@@ -202,7 +224,7 @@
       <div class="card-body">
         <div class="card-title">${esc(g.title)}</div>
         <div class="card-meta"><span><span class="mono">${esc(g.id)}</span>${extra}</span>${ratingHTML(g.details)}</div>
-        <div class="card-meta"><span>${bottomLeft}</span><span>${size(g._size)}</span></div>
+        <div class="card-meta"><span>${bottomLeft}</span><span>${g.ps4 && !g._size ? "Link coming soon" : size(g._size)}</span></div>
       </div></a>`;
   }
   function listHTML(list, opts = {}) {
@@ -222,7 +244,7 @@
   // ---------- router ----------
   function parseRoute() {
     const raw = location.hash.slice(1) || "/";
-    if (/^PPSA\d{5}$/i.test(raw)) return { name: "game", id: raw.toUpperCase(), params: new URLSearchParams() };
+    if (/^(PPSA|CUSA)\d{5}$/i.test(raw)) return { name: "game", id: raw.toUpperCase(), params: new URLSearchParams() };
     const [path, qs] = (raw.startsWith("/") ? raw : "/").split("?");
     const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
     const params = new URLSearchParams(qs || "");
@@ -406,6 +428,8 @@
     if (preset.sort && !p.get("sort")) p.set("sort", preset.sort);
     const view = p.get("view") || localStorage.getItem(VIEW_STORE) || "grid";
     const list = filterGames(p);
+    const words = fold(p.get("q") || "").trim().split(" ").filter(Boolean);
+    const ps4Hits = words.length ? state.ps4.filter((g) => g._items.length && words.every((w) => g._search.includes(w))) : [];
     setTitle(preset.title);
     const genreCounts = {};
     state.games.forEach((g) => g.genres.forEach((x) => (genreCounts[x] = (genreCounts[x] || 0) + 1)));
@@ -438,6 +462,7 @@
           <button data-view="list" class="${view === "list" ? "on" : ""}" aria-label="List view" title="List view">${icon("list")}</button>
         </div></div>
       </div>
+      ${ps4Hits.length ? `<div class="also-ps4"><span>Also on PS4:</span>${ps4Hits.slice(0, 8).map((g) => `<a class="genre" href="#/game/${esc(g.id)}">${esc(g.title)}</a>`).join("")}</div>` : ""}
       <div class="active-filters"><span>${plural(list.length, "result")}</span>${chips.map(([k, v]) => `<button class="chip-x" data-clear="${k}">${esc(v)}${icon("x")}</button>`).join("")}
         ${chips.length > 1 ? `<button class="text-link" data-clear="all">Clear all</button>` : ""}</div>
       ${list.length ? (view === "list" ? listHTML(list, { date: preset.date, mode: type === "dlc" ? "dlc" : type === "testing" ? "testing" : "" })
@@ -453,7 +478,7 @@
     const multi = g.versions.length > 1;
     const v = multi ? g.versions.find((y) => y.id === x.pid) : null;
     const meta = [
-      x.version && `<span>Version ${esc(x.version)}</span>`, `<span>${size(x.size)}</span>`, x.added && `<span>Added ${esc(x.added)}</span>`,
+      x.version && `<span>Version ${esc(x.version)}</span>`, x.size && `<span>${size(x.size)}</span>`, x.added && `<span>Added ${esc(x.added)}</span>`,
       kind === "dlc" && x.contents && `<span>${esc(x.contents)}</span>`,
       v && `<span><span class="mono">${esc(v.id)}</span>${v.title ? " · " + esc(v.title) : ""}</span>`,
       x.sha256 && `<a href="#" class="copy-sha" data-sha="${esc(x.sha256)}" title="Copy the full SHA-256">${icon("copy")}SHA-256 ${esc(x.sha256.slice(0, 8))}…</a>`,
@@ -461,7 +486,7 @@
     const actions = [linked(x) ? `<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer" title="Opens the LinkVault page: pick VikingFile or another host there">${icon("download")}LinkVault</a>` : `<span class="not-up">Link coming soon</span>`];
     if (kind === "test") actions.push(`<button class="btn btn-sm" data-result="${i}">Send test result</button>`);
     return `<div class="dl-row"><div style="min-width:0"><div class="dl-file">${esc(x.file)}</div>
-      <div class="dl-meta">${meta}</div>${(kind === "test" || kind === "fix") && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
+      <div class="dl-meta">${meta}</div>${needsHTML(x)}${(kind === "test" || kind === "fix" || g.ps4) && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
       ${kind !== "test" && (x.tested || []).length ? `<div class="dl-meta">Tested: ${testedText(x)}</div>` : ""}</div>
       <div class="dl-actions">${actions.join("")}</div></div>`;
   }
@@ -476,13 +501,13 @@
     const order = ["FW 4.xx", "FW 4.xx standalone", "FW 5.xx+", "PS5 Pro 9.xx+"];
     const groups = {};
     g.builds.forEach((b) => (groups[b.tier] = groups[b.tier] || []).push(b));
-    const tiers = Object.keys(groups).sort((a, b) => (order.indexOf(a) + 1 || 9) - (order.indexOf(b) + 1 || 9));
+    const tiers = Object.keys(groups).sort((a, b) => (order.indexOf(a) + 1 || 9) - (order.indexOf(b) + 1 || 9) || ps4Fw(a) - ps4Fw(b));
     return tiers.map((t) => {
       const k = tierKey(t);
-      const name = TIERS[k].name + (isStandalone(t) ? " · standalone" : "");
-      return `<div class="dl-group" id="dl-${k}${isStandalone(t) ? "-sa" : ""}">
+      const name = tierInfo(k).name + (isStandalone(t) ? " · standalone" : "");
+      return `<div class="dl-group" id="dl-${esc(k.replace(/[^\w.]+/g, "-"))}${isStandalone(t) ? "-sa" : ""}">
         <div class="dl-head">${fwBadge(k)}${groups[t].some((x) => x.pssr === "yes") ? pssrBadge("USES PSSR") : ""}<div class="dl-head-text"><b>${esc(name)} build${groups[t].length > 1 ? "s" : ""}</b>
-          <span>${esc(TIERS[k].target)} · ${esc(hardware(k, g))}</span></div>
+          <span>${esc(tierInfo(k).target)} · ${esc(hardware(k, g))}</span></div>
           ${groupStatus(groups[t])}</div>
         ${groups[t].map((x) => downloadRow(x, g, "build")).join("")}</div>`;
     }).join("");
@@ -491,7 +516,7 @@
     const reports = g._items.flatMap((x) => x.tested || []);
     return `<dl class="compat">
       <div class="compat-row"><dt>Backport targets</dt><dd>${g.tiers.length ? g.tiers.map((k) => fwBadge(k)).join("") : `<span class="soft">No release build yet</span>`}</dd></div>
-      <div class="compat-row"><dt>Hardware</dt><dd><span class="soft">${g.tiers.length ? esc(g.hasPro ? (g.tiers.length > 1 ? "PS5, and PS5 Pro with the PRO 9.xx+ build" : "PS5 Pro") : "PS5 and PS5 Pro") : "—"}</span></dd></div>
+      <div class="compat-row"><dt>Hardware</dt><dd><span class="soft">${g.ps4 ? "PS4 and PS4 Pro; for PS5, see the test reports" : g.tiers.length ? esc(g.hasPro ? (g.tiers.length > 1 ? "PS5, and PS5 Pro with the PRO 9.xx+ build" : "PS5 Pro") : "PS5 and PS5 Pro") : "—"}</span></dd></div>
       <div class="compat-row"><dt>Test reports</dt><dd>${reports.length ? reports.map((r) => `<span class="badge plain">${esc([r.fw, r.console].filter(Boolean).join(" · "))}${r.result ? " — " + esc(r.result) : ""}</span>`).join("") : `<span class="soft">None recorded yet</span>`}</dd></div>
       ${g.tests.length ? `<div class="compat-row"><dt>Experimental</dt><dd><span class="soft">${plural(g.tests.length, "test build")} waiting for results</span></dd></div>` : ""}
     </dl>`;
@@ -503,7 +528,7 @@
     setTitle(g.title);
     const d = g.details;
     const related = (() => {
-      const pool = state.games.filter((x) => x !== g && x.builds.length);
+      const pool = (g.ps4 ? state.ps4 : state.games).filter((x) => x !== g && x.builds.length);
       const same = pool.filter((x) => x.genres.some((y) => g.genres.includes(y)))
         .sort((a, b) => b.genres.filter((y) => g.genres.includes(y)).length - a.genres.filter((y) => g.genres.includes(y)).length || (b.details.rating || 0) - (a.details.rating || 0));
       return (same.length >= 4 ? same : [...same, ...pool.sort((a, b) => b._newest.localeCompare(a._newest))]).filter((x, i, a) => a.indexOf(x) === i).slice(0, 6);
@@ -526,7 +551,7 @@
         <div class="g-hero-inner">
           <div class="g-cover">${coverImg(g, true)}</div>
           <div class="g-head">
-            <nav class="crumbs" aria-label="Breadcrumb"><a href="#/library">Library</a>${icon("chev-r")}<span>${esc(g.title)}</span></nav>
+            <nav class="crumbs" aria-label="Breadcrumb">${!g.ps4 ? `<a href="#/library">Library</a>` : g.builds.length ? `<a href="#/ps4">PS4 backports</a>` : `<a href="#/ps4-tests">PS4 tests</a>`}${icon("chev-r")}<span>${esc(g.title)}</span></nav>
             <h1 class="g-title">${esc(g.title)}</h1>
             ${g.native ? `<div class="g-native">${esc(g.native)}</div>` : ""}
             <div class="g-meta">
@@ -537,7 +562,7 @@
               ${d.age_rating ? `<span class="sep"></span><span class="age">${safeUrl(d.age_rating_img) ? `<img src="${esc(d.age_rating_img)}" alt="">` : ""}${esc(d.age_rating)}</span>` : ""}
             </div>
             <div class="hero-badges">${gameBadges(g, "plain")}${g._version ? `<span class="badge plain">v${esc(g._version)}</span>` : ""}</div>
-            ${g.genres.length ? `<div class="genres">${g.genres.map((x) => `<a class="genre" href="#/library?genre=${encodeURIComponent(x)}">${esc(x)}</a>`).join("")}</div>` : ""}
+            ${g.genres.length ? `<div class="genres">${g.genres.map((x) => (g.ps4 ? `<span class="genre">${esc(x)}</span>` : `<a class="genre" href="#/library?genre=${encodeURIComponent(x)}">${esc(x)}</a>`)).join("")}</div>` : ""}
             <div class="g-actions">
               ${g.builds.length ? `<a class="btn btn-primary btn-lg" href="#downloads" data-jump="downloads">${icon("download")}Downloads</a>` : ""}
               ${g.fixes.length ? `<a class="btn btn-lg" href="#fixes" data-jump="fixes">${icon("download")}Fixes</a>` : ""}
@@ -655,13 +680,7 @@
       </section>` : ""}
       ${rows.length > 8 ? `<div class="test-tools"><label class="search test-find">${icon("search")}<input id="test-q" type="search" placeholder="Find a game in the test list" autocomplete="off"></label>
         ${pssrN ? `<div class="seg" id="test-pssr" role="group" aria-label="Show"><button type="button" class="on" data-pssr="" aria-pressed="true">All ${rows.length}</button><button type="button" data-pssr="yes" aria-pressed="false">Uses PSSR ${pssrN}</button></div>` : ""}</div>` : ""}
-      ${rows.length ? `<div class="stack" id="test-list">${rows.map((r) => { const { g, x } = r; return `<article class="panel item-card test-card" data-pssr="${esc(x.pssr || "")}" data-find="${esc((g.title + " " + (x.pid || g.id)).toLowerCase())}">
-        <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
-        <div class="item-body"><div class="hero-badges">${testBadge(x)}<span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
-          <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
-          <div class="item-sub"><span class="mono">${esc(x.pid || g.id)}</span>${x.target ? `<span>For ${esc(x.target)}</span>` : ""}${x.version ? `<span>Version ${esc(x.version)}</span>` : ""}<span>${size(x.size)}</span>${x.added ? `<span>Added ${esc(x.added)}</span>` : ""}</div>
-          ${x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : `<div class="item-sub"><span>${esc(x.file)}</span></div>`}</div>
-        <div class="item-actions">${testActions(r)}</div></article>`; }).join("")}</div>`
+      ${rows.length ? `<div class="stack" id="test-list">${rows.map(testCard).join("")}</div>`
         : emptyHTML("flask", "No test builds right now", `New fixes that need testing, like PS5 Pro builds, show up here. Follow on <a href="${TELEGRAM}" target="_blank" rel="noopener noreferrer">Telegram</a> to hear when one goes up.`)}
       <p class="notice" style="margin-top:16px">${icon("info")}<span>If a test build fails, a log makes the next attempt much more likely to work. See <a class="text-link" href="#/report">how to capture one</a>.</span></p>`;
     const tq = $("#test-q");
@@ -674,6 +693,35 @@
       $$("#test-pssr button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
       showTests();
     }));
+  };
+
+  // ---------- PS4 ----------
+  // Same rule as the PS5 side: the download is the backport; people bring their own base game and update.
+  const ps4Request = `<button class="btn" data-open-form="request" data-ps4>${icon("plus")}Request a PS4 backport</button>`;
+  VIEWS.ps4 = () => {
+    setTitle("PS4 backports");
+    const list = state.ps4.filter((g) => g.builds.length).sort((a, b) => a.title.localeCompare(b.title));
+    const tests = testRows(state.ps4).length;
+    $("#view").innerHTML = `<div class="page-head"><div><h1>PS4 backports</h1>
+        <p class="page-sub">PS4 games made to run on older PS4 firmware, and meant to work on PS5 too. Each page says which base game and update you need: you use your own copy, and the download is the backport for it.</p></div>${ps4Request}</div>
+      ${list.length ? `<div class="grid">${list.map((g) => cardHTML(g)).join("")}</div>`
+        : emptyHTML("library", "No confirmed PS4 backports yet", tests ? `${plural(tests, "build")} ${tests === 1 ? "is" : "are"} waiting for a console test. <a href="#/ps4-tests">See the PS4 tests</a>.` : "They show up here once a tester confirms one works.")}`;
+  };
+  VIEWS["ps4-tests"] = () => {
+    setTitle("PS4 tests");
+    const rows = testRows(state.ps4);
+    const step = (n, title, text) => `<div class="test-step"><span class="howto-n hot">${n}</span><div><b>${title}</b><span>${text}</span></div></div>`;
+    $("#view").innerHTML = `
+      <section class="test-hero">
+        <div><span class="eyebrow hot">Testers wanted</span><h1>Help test PS4 backports</h1>
+          <p class="page-sub">These PS4 backports still need a result from a console. One from a PS4 on older firmware helps most; a PS5 that can run PS4 packages helps too. Nothing here is marked as working until someone confirms it.</p></div>
+        <div class="test-steps">
+          ${step(1, "Have the game", "Use your own copy, with the exact base game and update the build lists.")}
+          ${step(2, "Add the backport", "Download it and follow the note inside to add it to your copy.")}
+          ${step(3, "Send your result", "Press <b>Send test result</b>: worked or not, your console and firmware, and the error code if there was one.")}
+        </div>
+      </section>
+      ${rows.length ? `<div class="stack">${rows.map(testCard).join("")}</div>` : emptyHTML("flask", "No PS4 tests right now", "New PS4 backports that need a tester show up here.")}`;
   };
 
   // ---------- tools ----------
@@ -789,9 +837,9 @@
 
           <section class="g-section"><h2>1. What to include</h2>
             <div class="panel side-panel"><ul class="checklist">
-              <li><b>Game</b> and its <b>title ID</b> (PPSA…) and <b>game version</b></li>
+              <li><b>Game</b> and its <b>title ID</b> (PPSA…, or CUSA… for PS4) and <b>game version</b></li>
               <li><b>Which build</b> you used: the file name from this archive</li>
-              <li>Your <b>console</b> (PS5 or PS5 Pro) and <b>exact firmware</b> (for example 4.03, not "4.xx")</li>
+              <li>Your <b>console</b> (PS5 or PS5 Pro; PS4 or PS4 Pro for a PS4 backport) and <b>exact firmware</b> (for example 4.03, not "4.xx")</li>
               <li><b>What happens</b>: crash, black screen, freeze, stuck on a menu, no sound</li>
               <li><b>When</b> it happens: at boot, after the logo, on a menu, after a few minutes in game, after a cutscene</li>
               <li>Whether <b>other games</b> work on the same console and firmware</li>
@@ -922,9 +970,13 @@
 
   // ---------- message forms ----------
   const CONSOLES = { pick: ["PS5", "PS5 Pro"] };
+  const CONSOLES_PS4 = { pick: ["PS4", "PS4 Pro", "PS5"] };
   const SYMPTOMS = { pick: ["Crashes", "Black screen or freeze", "Stuck on a menu", "No sound", "Other"] };
   const LOGS = { multi: ["Crash dump ZIP", "Hang capture ZIP", "Klog (Save & Zip logs)", "Screenshot or photo", "None: I can't capture logs"] };
+  const SYMPTOMS_PS4 = { pick: ["Won't install", ...SYMPTOMS.pick] };
+  const LOGS_PS4 = { multi: ["Photo or screenshot of the error", "Log file", "None"] };
   const HINTS = { fw: "e.g. 4.03", id: "e.g. PPSA01234", version: "e.g. 01.002.000", game: "" };
+  const HINTS_PS4 = { fw: "e.g. 5.05", id: "e.g. CUSA01234", version: "e.g. 01.01" };
   const FORMS = {
     request: {
       title: "Request a backport", sub: "Tell me which game you want backported. Fill in what you know.",
@@ -1077,14 +1129,20 @@
   window.addEventListener("beforeunload", (e) => { if (sending) e.preventDefault(); });
   let formType = "request";
   let lastFocus = null;
-  function openForm(type, preset = {}) {
-    formType = type; lastFocus = document.activeElement;
-    const f = FORMS[type];
+  let formGame = null; // the game whose page or test card opened the form
+  function openForm(type, preset = {}, game = null, ps4 = !!(game && game.ps4)) {
+    formType = type; lastFocus = document.activeElement; formGame = game;
+    // PS4 forms: PS4 consoles and hints, and no PS5 log guide.
+    const swap = new Map([[CONSOLES, CONSOLES_PS4], [SYMPTOMS, SYMPTOMS_PS4], [LOGS, LOGS_PS4]]);
+    const f = !ps4 ? FORMS[type] : { ...FORMS[type], guide: false, github: false, title: type === "request" ? "Request a PS4 backport" : FORMS[type].title,
+      fields: FORMS[type].fields.map(([n, l, k, ...rest]) => [n, l.replace("PPSA", "CUSA"), swap.get(k) || k, ...rest]) };
+    const hints = ps4 ? { ...HINTS, ...HINTS_PS4 } : HINTS;
+    $("#msg-form").dataset.ps4 = ps4 ? "yes" : "";
     $("#f-title").textContent = f.title; $("#f-out").hidden = true; $("#f-sent").hidden = true; $("#f-send").disabled = false;
     $("#f-sub").innerHTML = esc(f.sub) + (f.guide ? ` <a class="text-link" href="#/report" data-fclose>How to get logs</a>` : "")
       + (f.github ? `<span class="f-alt">Prefer GitHub? Use the <a class="text-link" href="${GUI_ISSUE}" target="_blank" rel="noopener noreferrer">PS5 Backport GUI issue form</a>; it walks you through the logs.</span>` : "");
     $("#f-out-text").textContent = f.files ? "Your message is copied. Paste it to me on Telegram or Discord, then send your log ZIPs and screenshots in the same chat." : "Your message is copied. Paste it to me on Telegram or Discord:";
-    const g = preset.game ? state.games.find((x) => x.title === preset.game) : null;
+    const g = game || (preset.game ? state.games.find((x) => x.title === preset.game) : null);
     $("#f-fields").innerHTML = f.fields.map(([name, label, kind, req, cls]) => {
       const r = req ? "required" : "";
       let input;
@@ -1100,7 +1158,7 @@
       } else if (kind === "builds") {
         const files = g ? g._items.map((x) => x.file) : [];
         input = files.length ? `<select name="${name}"><option value="">Not sure</option>${files.map((o) => `<option>${esc(o)}</option>`).join("")}</select>` : `<input name="${name}" type="text">`;
-      } else input = `<input name="${name}" type="text" ${r} placeholder="${esc(HINTS[name] || "")}">`;
+      } else input = `<input name="${name}" type="text" ${r} placeholder="${esc(hints[name] || "")}">`;
       return `<label class="${cls || ""}">${esc(label)}${req ? " *" : ""}${input}</label>`;
     }).join("") + (f.files ? `<div class="field full"><span>Attach files</span>
       <label class="f-drop" id="f-drop"><input type="file" id="f-file" multiple accept=".zip,.7z,.rar,.gz,.txt,.log,.json,.prosperodmp,.orbisdmp,.png,.jpg,.jpeg,.webp,.heic,.mp4,.mov,.webm">
@@ -1124,6 +1182,15 @@
     if (tsWidget !== null) { turnstile.reset(tsWidget); return; }
     tsWidget = turnstile.render("#f-ts", { sitekey: TURNSTILE_SITEKEY, theme: "dark", size: "flexible" });
   }
+  // The title ID for a PS4 message: that of the chosen build (a card can hold two regions),
+  // and only while the form still names the game it was opened for.
+  const isPs4Form = () => !!$("#msg-form").dataset.ps4;
+  function ps4Id(game) {
+    const g = formGame && formGame.title === game ? formGame : state.ps4.find((x) => x.title === game);
+    const build = $("#f-fields [name=build]")?.value || "";
+    const x = g && build && g._items.find((i) => build.includes(i.file));
+    return g ? (x && x.pid) || g.id : "";
+  }
   function composeFields() {
     const f = FORMS[formType], out = [];
     for (const [name, label] of f.fields) {
@@ -1134,9 +1201,11 @@
     }
     if (!out.some(([l]) => /^title id/i.test(l))) {
       const game = (out.find(([l]) => /^game/i.test(l)) || [])[1];
-      const g = game && state.games.find((x) => x.title === game);
-      if (g) out.splice(1, 0, ["Title ID", g.id]);
+      const g = game && !isPs4Form() && state.games.find((x) => x.title === game);
+      const id = isPs4Form() ? ps4Id(game) : g && g.id;
+      if (id) out.splice(1, 0, ["Title ID", id]);
     }
+    if (isPs4Form()) out.push(["For", "PS4 backport"]);
     return out;
   }
   async function sendPrivately() {
@@ -1169,10 +1238,14 @@
       const v = (checks.length ? checks.map((c) => c.value).join(", ") : el?.value || "").trim();
       if (v) lines.push(`${label.replace(/ \(.*\)$/, "")}: ${v}`);
     }
+    if (isPs4Form()) {
+      const id = !$("#f-fields [name=id]")?.value.trim() && ps4Id($("#f-fields [name=game]").value.trim());
+      lines.push("For: PS4 backport" + (id ? ` (${id})` : ""));
+    }
     return lines.join("\n");
   }
   function testResultForm(g, t) {
-    openForm("result", { game: g.title, build: t.label && t.label !== "backport files" ? `${t.label} (${t.file})` : t.file, console: /pro/i.test(t.target) ? "PS5 Pro" : "" });
+    openForm("result", { game: g.title, build: t.label && t.label !== "backport files" ? `${t.label} (${t.file})` : t.file, console: /pro/i.test(t.target) ? "PS5 Pro" : "" }, g);
   }
 
   // ---------- drawer (tablet / phone) ----------
@@ -1184,7 +1257,7 @@
   function wire() {
     if (wired) return; wired = true;
     window.addEventListener("hashchange", () => {
-      if (/^#PPSA\d{5}$/i.test(location.hash)) { history.replaceState(null, "", "#/game/" + location.hash.slice(1).toUpperCase()); }
+      if (/^#(PPSA|CUSA)\d{5}$/i.test(location.hash)) { history.replaceState(null, "", "#/game/" + location.hash.slice(1).toUpperCase()); }
       route();
     });
     let st;
@@ -1219,9 +1292,9 @@
       if (jump) { e.preventDefault(); const el = $("#" + jump.dataset.jump); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: "smooth" }); return; }
       if (t.closest("[data-more]")) { $("#desc")?.classList.remove("clamp"); t.closest("[data-more]").remove(); return; }
       const of = t.closest("[data-open-form]");
-      if (of) { e.preventDefault(); openForm(of.dataset.openForm); return; }
+      if (of) { e.preventDefault(); openForm(of.dataset.openForm, {}, null, "ps4" in of.dataset); return; }
       if (t.closest("[data-request-dlc]") && state.page) { const g = state.page; openForm("dlc", { game: g.title, id: g.id, version: g._version }); return; }
-      if (t.closest("[data-report]") && state.page) { openForm("report", { game: state.page.title }); return; }
+      if (t.closest("[data-report]") && state.page) { openForm("report", { game: state.page.title }, state.page); return; }
       if (t.closest("[data-copylink]") && state.page) { copy(location.href.split("#")[0] + "#/game/" + state.page.id).then(() => toast("Link copied")); return; }
       const shot = t.closest("[data-shot]");
       if (shot) { openLightbox(+shot.dataset.shot); return; }

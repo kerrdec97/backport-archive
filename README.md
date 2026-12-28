@@ -1,6 +1,6 @@
 # Backport Archive
 
-A private archive of PS5 backports and DLC packs: a cover-art website on GitHub
+A private archive of PS5 and PS4 backports and DLC packs: a cover-art website on GitHub
 Pages and a few Python scripts that keep it up to date.
 
 The game list and every download link are **encrypted** with your password
@@ -26,6 +26,8 @@ without the password a visitor only sees the lock screen. The cover images in
 - `backport_dirs`: folders whose top-level backport ZIPs are archived.
 - `dlc_dirs`: folders whose sub-folders (`Title (PPSA12345 01.000.000)`) become DLC packs.
 - `test_dirs`: folders of test builds for the **Testing** tab (default `BACKPORT\backports\TESTING`).
+- `ps4_dirs`, `ps4_test_dirs`: folders of PS4 backport ZIPs for the **PS4 backports** and **PS4 tests** pages
+  (default `BACKPORT\backports\PS4` and `BACKPORT\backports\PS4 TESTING`).
 - `linkvault_api_key`: your LinkVault API key (link-vault.org > API).
 
 ## The uploader app (Windows)
@@ -75,10 +77,21 @@ Names the scanner understands:
   The text after `)` is the label; "PRO" in the name marks it as a PS5 Pro test.
   A `.txt` whose name has NOTES/TEST/README/HOW becomes the "what to test" notes, and a
   `STATUS.txt` (first line, e.g. `Works on Pro`) sets the status (default *Needs testers*).
+- PS4 backport: `PS4 5.05 CUSA26605 The Pedestrian (01.01) backport files.zip`; 5.05 is the lowest PS4 firmware
+  it is made for. Put it in `PS4 TESTING` until a tester confirms it, then run `confirm_test.py CUSA26605 --fw 5.05
+  --console PS4 --date YYYY-MM-DD`, which moves it to `PS4`. A later test of the same game needs its own name (`... backport files V2.zip`);
+  confirming it takes the `V2` off again. A text file whose name starts with the ZIP's name is
+  its note; a line `Needs: base game 01.00 and official update 01.01` in it is shown as what people must own.
+  To list a game before its ZIP is ready, run `ps4_entry.py add "<param.sfo>"`; when the ZIP is uploaded, run
+  `ps4_entry.py link CUSA26605 <VikingFile link>`.
+  Confirming a test keeps that line and drops the rest of the note, because it was about testing.
+  As with PS5, the archive holds the backport files only, never the base game or the official update.
+  The uploader app cannot take PS4 files yet: copy the ZIP and its note into the folder by hand, let the app look
+  for new files so that the ZIP is in its list, and only then press Upload & publish.
 
 ## Game details
 
-`fetch_details.py` looks each title ID up on prosperopatches.com (store ID), the
+`fetch_details.py` looks each title ID up on prosperopatches.com (store ID; PS4 games: orbispatches.com), the
 PlayStation Store (official trailer, star rating, PEGI rating, genres, release
 date, description, screenshots) and HowLongToBeat (hours to beat). Results are
 kept in `private/details.json`. When prosperopatches has no cover, `fetch_covers.py`
@@ -108,5 +121,5 @@ python -m http.server 8765 --bind 127.0.0.1 --directory docs
 
 Then open http://127.0.0.1:8765.
 
-Covers come from prosperopatches.com by title ID. For a game without one,
+Covers come from prosperopatches.com (PS4 games: orbispatches.com) by title ID. For a game without one,
 put a square image at `docs/covers/<ID>.webp` and run `build_site.py`.

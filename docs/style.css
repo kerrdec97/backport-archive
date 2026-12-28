@@ -21,6 +21,7 @@
   --fw5: #e9ad45;
   --pro: #a88bff;
   --test: #94a3bb;
+  --ps4: #4fc3dc;
   --hot: #ff8a4c;
   --hot-soft: rgba(255, 138, 76, .12);
   --hot-line: rgba(255, 138, 76, .45);
@@ -94,6 +95,7 @@ svg.ic use { pointer-events: none; }
 .badge.fw4 { color: var(--fw4); }
 .badge.fw5 { color: var(--fw5); }
 .badge.pro { color: var(--pro); }
+.badge.ps4 { color: var(--ps4); }
 .badge.test { color: var(--test); }
 .badge.hot { color: #1a0d05; background: var(--hot); border-color: var(--hot); }
 .badge.dlc { color: #7fb2ff; }
@@ -782,3 +784,8 @@ code { font-family: var(--mono); font-size: 12.5px; background: var(--bg-2); bor
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* ---------- PS4 ---------- */
+.dl-needs { margin-top: 6px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.dl-needs b { color: var(--ps4); }
+.also-ps4 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 13px; color: var(--muted); }

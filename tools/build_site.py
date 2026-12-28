@@ -19,13 +19,14 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_config, load_games,
-                            load_json, save_json)
+                            is_ps4, load_json, save_json)
 
 ITERATIONS = 310_000
-PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault", "tested", "pssr")
+PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault", "tested", "pssr",
+                     "needs", "notes")  # needs / notes: PS4 backports
 PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "added_at", "sha256", "vault", "tested")
 PUBLIC_TEST_KEYS = ("file", "version", "label", "target", "status", "notes", "contents", "size", "added", "added_at",
-                    "sha256", "vault", "tested", "pssr")  # pssr: "yes" / "no", read from the build's own files
+                    "sha256", "vault", "tested", "pssr", "needs")  # pssr: "yes" / "no", read from the build's own files
 PUBLIC_FIX_KEYS = ("file", "version", "label", "status", "notes", "size", "added", "added_at", "sha256", "vault",
                    "tested")
 PUBLIC_DETAIL_KEYS = ("store_url", "tagline", "description", "release", "publisher", "rating", "rating_count",
@@ -53,7 +54,9 @@ def group_versions(games, groups):
     by_id = {g["id"]: g for g in games}
     key = {}
     for g in games:
-        key[g["id"]] = "id:" + groups[g["id"]] if groups.get(g["id"]) in by_id else "t:" + fold_title(g["title"])
+        key[g["id"]] = "id:" + groups[g["id"]] if groups.get(g["id"]) in by_id else (
+            # The PS4 and PS5 versions of a game never share a card.
+            ("t:ps4:" if is_ps4(g["id"]) else "t:") + fold_title(g["title"]))
     for main_id in set(groups.values()):
         if main_id in by_id:
             key[main_id] = "id:" + main_id
