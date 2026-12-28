@@ -29,6 +29,7 @@ import re
 import sys
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 from archive_common import (DLC_DIR_RE, DLC_ZIPS, ListLock, all_items, fail, game_index, human_size, load_config,
@@ -66,6 +67,11 @@ def upsert(items, path: Path, extra: dict, stamp=None) -> str:
         item.setdefault("added_at", time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)))
         item.update(extra)
         return "same"
+    sha = sha256_of(path)
+    if item and item.get("sha256") == sha:  # only its date changed (copied to another drive): the link still holds it
+        item.update(extra)
+        item.update({"stamp": stamp, "local_path": str(path)})
+        return "same"
     status = "new" if item is None else "changed"
     if item is None:
         item = {"file": path.name, "viking": "", "vault": ""}
@@ -75,7 +81,7 @@ def upsert(items, path: Path, extra: dict, stamp=None) -> str:
         item["viking_old"] = item["viking"]
         item["viking"] = ""
     item.update(extra)
-    item.update({"size": st.st_size, "stamp": stamp, "sha256": sha256_of(path),
+    item.update({"size": st.st_size, "stamp": stamp, "sha256": sha,
                  "added": time.strftime("%Y-%m-%d", time.localtime(st.st_mtime)),
                  # date and time, so the site's "Recently uploaded" row keeps same-day uploads in order
                  "added_at": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)),
@@ -161,6 +167,25 @@ def describe_folder(files, root: Path) -> str:
     return ", ".join(parts)
 
 
+def keep_pack(old, out: Path, folder: Path, files, stamp: str):
+    """When only the dates in the folder changed, the packed ZIP and its link stay as they are."""
+    if not old or old.get("stamp") == stamp or not out.exists():
+        return
+
+    def crc(p: Path) -> int:
+        n = 0
+        with open(p, "rb") as f:
+            while chunk := f.read(1 << 22):
+                n = zlib.crc32(chunk, n)
+        return n
+    with zipfile.ZipFile(out) as z:
+        packed = {i.filename: (i.file_size, i.CRC) for i in z.infolist()}
+    names = {f"{folder.name}/{p.relative_to(folder).as_posix()}": p for p in files}
+    if packed.keys() == names.keys() and all(p.stat().st_size == packed[n][0] for n, p in names.items()) \
+            and all(crc(p) == packed[n][1] for n, p in names.items()):
+        old["stamp"] = stamp
+
+
 def add_dlc_folder(data, idx, folder: Path) -> str:
     m = DLC_DIR_RE.match(folder.name)
     if not m:
@@ -176,6 +201,7 @@ def add_dlc_folder(data, idx, folder: Path) -> str:
     DLC_ZIPS.mkdir(parents=True, exist_ok=True)
     out = DLC_ZIPS / f"{title} ({gid} {ver}) DLC pack.zip"
     old = next((d for d in game["dlc"] if d["file"] == out.name), None)
+    keep_pack(old, out, folder, files, stamp)
     if not out.exists() or not old or old.get("stamp") != stamp:
         tmp = out.with_suffix(".tmp")
         # Stored, not compressed: the contents are already ZIPs and PKGs.
@@ -264,6 +290,7 @@ def add_test_folder(data, idx, folder: Path) -> str:
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{folder.name} TEST.zip"
     old = next((d for d in game["tests"] if d["file"] == out.name), None)
+    keep_pack(old, out, folder, files, stamp)
     if not out.exists() or not old or old.get("stamp") != stamp:
         tmp = out.with_suffix(".tmp")
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
