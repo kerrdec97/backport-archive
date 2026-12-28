@@ -174,13 +174,12 @@
   const testBadge = (x) => `<span class="badge hot">${/pro/i.test(x.target) ? "PS5 PRO TEST" : "NEEDS TESTING"}</span>${x.pssr === "yes" ? pssrBadge("USES PSSR") : ""}`;
   const testActions = ({ g, x, i }) => `${linked(x) ? `<a class="btn btn-hot btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}Download</a>` : `<span class="not-up">Link coming soon</span>`}
     <button class="btn btn-sm" data-test-result="${esc(g.id)}:${i}">Send test result</button>`;
-  const needsHTML = (x) => (x.needs ? `<div class="dl-needs"><b>You need your own copy:</b> ${esc(x.needs)}</div>` : "");
   const testCard = (r) => { const { g, x } = r; return `<article class="panel item-card test-card" data-pssr="${esc(x.pssr || "")}" data-find="${esc((g.title + " " + (x.pid || g.id)).toLowerCase())}">
         <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
         <div class="item-body"><div class="hero-badges">${testBadge(x)}<span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
           <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
           <div class="item-sub"><span class="mono">${esc(x.pid || g.id)}</span>${x.target ? `<span>For ${esc(x.target)}</span>` : ""}${x.version ? `<span>Version ${esc(x.version)}</span>` : ""}${g.ps4 && x.label && x.label !== "backport files" ? `<span>${esc(x.label)}</span>` : ""}${x.size ? `<span>${size(x.size)}</span>` : ""}${x.added ? `<span>Added ${esc(x.added)}</span>` : ""}</div>
-          ${needsHTML(x)}${x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : `<div class="item-sub"><span>${esc(x.file)}</span></div>`}</div>
+          ${x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : `<div class="item-sub"><span>${esc(x.file)}</span></div>`}</div>
         <div class="item-actions">${testActions(r)}</div></article>`; };
 
   function fillShell() {
@@ -486,7 +485,7 @@
     const actions = [linked(x) ? `<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer" title="Opens the LinkVault page: pick VikingFile or another host there">${icon("download")}LinkVault</a>` : `<span class="not-up">Link coming soon</span>`];
     if (kind === "test") actions.push(`<button class="btn btn-sm" data-result="${i}">Send test result</button>`);
     return `<div class="dl-row"><div style="min-width:0"><div class="dl-file">${esc(x.file)}</div>
-      <div class="dl-meta">${meta}</div>${needsHTML(x)}${(kind === "test" || kind === "fix" || g.ps4) && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
+      <div class="dl-meta">${meta}</div>${(kind === "test" || kind === "fix" || g.ps4) && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
       ${kind !== "test" && (x.tested || []).length ? `<div class="dl-meta">Tested: ${testedText(x)}</div>` : ""}</div>
       <div class="dl-actions">${actions.join("")}</div></div>`;
   }
@@ -703,7 +702,7 @@
     const list = state.ps4.filter((g) => g.builds.length).sort((a, b) => a.title.localeCompare(b.title));
     const tests = testRows(state.ps4).length;
     $("#view").innerHTML = `<div class="page-head"><div><h1>PS4 backports</h1>
-        <p class="page-sub">PS4 games made to run on older PS4 firmware, and meant to work on PS5 too. Each page says which base game and update you need: you use your own copy, and the download is the backport for it.</p></div>${ps4Request}</div>
+        <p class="page-sub">PS4 games made to run on older PS4 firmware, and meant to work on PS5 too.</p></div>${ps4Request}</div>
       ${list.length ? `<div class="grid">${list.map((g) => cardHTML(g)).join("")}</div>`
         : emptyHTML("library", "No confirmed PS4 backports yet", tests ? `${plural(tests, "build")} ${tests === 1 ? "is" : "are"} waiting for a console test. <a href="#/ps4-tests">See the PS4 tests</a>.` : "They show up here once a tester confirms one works.")}`;
   };
@@ -716,7 +715,7 @@
         <div><span class="eyebrow hot">Testers wanted</span><h1>Help test PS4 backports</h1>
           <p class="page-sub">These PS4 backports still need a result from a console. One from a PS4 on older firmware helps most; a PS5 that can run PS4 packages helps too. Nothing here is marked as working until someone confirms it.</p></div>
         <div class="test-steps">
-          ${step(1, "Have the game", "Use your own copy, with the exact base game and update the build lists.")}
+          ${step(1, "Pick a game", "Choose one you own, in the version the entry shows.")}
           ${step(2, "Add the backport", "Download it and follow the note inside to add it to your copy.")}
           ${step(3, "Send your result", "Press <b>Send test result</b>: worked or not, your console and firmware, and the error code if there was one.")}
         </div>

@@ -6,8 +6,7 @@ The ZIP moves from TESTING to the main backports folder under the normal name, i
 entry moves from the game's test builds to its builds (link, checksum and PSSR mark
 kept), and the report is written to private/compat.json. A build that already has
 that name is replaced: its file goes to backports/_superseded, nothing is deleted.
-A PS4 test's note was about testing, so only its "Needs:" line stays with the ZIP. A PS4 entry
-made by ps4_entry.py can be confirmed before its ZIP or link is there.
+A PS4 entry made by ps4_entry.py can be confirmed before its ZIP or link is there.
 Afterwards run linkvault_sync.py, build_site.py and publish_site.py.
 """
 import argparse
@@ -89,10 +88,8 @@ def main():
             done = PRIVATE / "confirmed_notes"
             done.mkdir(exist_ok=True)
             shutil.move(n, done / n.name)
-        if ps4 and has_file and item.get("needs"):
-            (main_dir / f"{dst.stem} notes.txt").write_text(f"Needs: {item['needs']}\n", encoding="utf-8")
         game["tests"].remove(item)
-        new = {k: v for k, v in item.items() if k not in ("label", "target", "notes", "status")}
+        new = {k: v for k, v in item.items() if k not in ("label", "target", "notes", "status", "needs")}
         new |= {"file": name, "tier": info["tier"]} | ({"local_path": str(dst)} if has_file else {})
         if old:
             new["viking_old"] = old.get("viking", "")

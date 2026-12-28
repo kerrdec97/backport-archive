@@ -4,10 +4,9 @@
   python tools/ps4_entry.py add CUSA26605 --title "The Pedestrian" --version 01.01
   python tools/ps4_entry.py link CUSA26605 https://vikingfile.com/f/XXXXXXXXXX
 
-add   puts the game under "PS4 tests" with its name, version and the base game and update people
-      need, and "Link coming soon". Give the update's param.sfo too (or alone) when there is one.
-      --fw is the lowest PS4 firmware the backport is made for (default 5.05), --needs replaces the
-      "You need your own copy" text. Running it again updates the entry.
+add   puts the game under "PS4 tests" with its name and version, and "Link coming soon". Give the
+      update's param.sfo too (or alone) when there is one. --fw is the lowest PS4 firmware the
+      backport is made for (default 5.05). Running it again updates the entry.
 link  sets the download of the backport files ZIP, after asking VikingFile for its name and size.
       A package (.pkg) is refused: the archive holds backport files, never the game or its update.
 When a tester confirms it: confirm_test.py CUSA26605 --fw 5.05 --console PS4 --date YYYY-MM-DD.
@@ -57,8 +56,6 @@ def add(a):
     version = a.version or versions.get("update") or versions.get("base")
     if not (gid and title and version):
         fail("give a param.sfo, or a title ID with --title and --version")
-    needs = a.needs or f"{title} {gid}, base game {versions.get('base', '01.00')}" + (
-        f" and official update {version}" if version != versions.get("base", "01.00") else "")
     # The name the ZIP will have, so a later scan of the real file fills in this same entry.
     safe = re.sub(r"\s+", " ", re.sub(r'[<>:"/\\|?*]', " ", title)).strip()
     file = f"PS4 {a.fw} {gid} {safe} ({version}) backport files.zip"
@@ -76,9 +73,10 @@ def add(a):
             item = {"file": file, "viking": "", "vault": "", "size": 0, "status": "Waiting for testing",
                     "added": time.strftime("%Y-%m-%d"), "added_at": time.strftime("%Y-%m-%d %H:%M")}
             tests.append(item)
-        item.update({"version": version, "target": info["tier"], "label": "backport files", "needs": needs})
+        item.update({"version": version, "target": info["tier"], "label": "backport files"})
+        item.pop("needs", None)
         save_games(data)
-    print(f"{'added' if new else 'updated'} under PS4 tests: {title} ({gid}) {version}, {info['tier']}\n  needs: {needs}")
+    print(f"{'added' if new else 'updated'} under PS4 tests: {title} ({gid}) {version}, {info['tier']}")
 
 
 def link(a):
@@ -114,7 +112,6 @@ def main():
     q.add_argument("--title", default="")
     q.add_argument("--version", default="")
     q.add_argument("--fw", default="5.05")
-    q.add_argument("--needs", default="")
     q.set_defaults(fn=add)
     q = sub.add_parser("link")
     q.add_argument("id")

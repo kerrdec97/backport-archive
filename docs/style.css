@@ -786,6 +786,4 @@ code { font-family: var(--mono); font-size: 12.5px; background: var(--bg-2); bor
 }
 
 /* ---------- PS4 ---------- */
-.dl-needs { margin-top: 6px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
-.dl-needs b { color: var(--ps4); }
 .also-ps4 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 13px; color: var(--muted); }

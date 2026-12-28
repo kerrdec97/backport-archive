@@ -81,10 +81,9 @@ Names the scanner understands:
   it is made for. Put it in `PS4 TESTING` until a tester confirms it, then run `confirm_test.py CUSA26605 --fw 5.05
   --console PS4 --date YYYY-MM-DD`, which moves it to `PS4`. A later test of the same game needs its own name (`... backport files V2.zip`);
   confirming it takes the `V2` off again. A text file whose name starts with the ZIP's name is
-  its note; a line `Needs: base game 01.00 and official update 01.01` in it is shown as what people must own.
+  its note. Confirming a test archives that note, because it was about testing.
   To list a game before its ZIP is ready, run `ps4_entry.py add "<param.sfo>"`; when the ZIP is uploaded, run
   `ps4_entry.py link CUSA26605 <VikingFile link>`.
-  Confirming a test keeps that line and drops the rest of the note, because it was about testing.
   As with PS5, the archive holds the backport files only, never the base game or the official update.
   The uploader app cannot take PS4 files yet: copy the ZIP and its note into the folder by hand, let the app look
   for new files so that the ZIP is in its list, and only then press Upload & publish.

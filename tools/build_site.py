@@ -23,10 +23,10 @@ from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_confi
 
 ITERATIONS = 310_000
 PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault", "tested", "pssr",
-                     "needs", "notes")  # needs / notes: PS4 backports
+                     "notes")  # notes: PS4 backports
 PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "added_at", "sha256", "vault", "tested")
 PUBLIC_TEST_KEYS = ("file", "version", "label", "target", "status", "notes", "contents", "size", "added", "added_at",
-                    "sha256", "vault", "tested", "pssr", "needs")  # pssr: "yes" / "no", read from the build's own files
+                    "sha256", "vault", "tested", "pssr")  # pssr: "yes" / "no", read from the build's own files
 PUBLIC_FIX_KEYS = ("file", "version", "label", "status", "notes", "size", "added", "added_at", "sha256", "vault",
                    "tested")
 PUBLIC_DETAIL_KEYS = ("store_url", "tagline", "description", "release", "publisher", "rating", "rating_count",

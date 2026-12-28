@@ -17,8 +17,7 @@ whose name starts with the ZIP's name ("... Please Wait fix notes.txt") is shown
 PS4: a ZIP in a "ps4_dirs" (confirmed) or "ps4_test_dirs" (needs testers) folder, named like
   PS4 5.05 CUSA26605 The Pedestrian (01.01) backport files.zip
 (5.05 = the lowest PS4 firmware it is made for). A later test build of the same game needs its own
-name: "... backport files V2.zip". The text file next to it is its note; a line
-"Needs: base game 01.00 and update 01.01" in it says what people must already own.
+name: "... backport files V2.zip". The text file next to it is its note.
 
 Existing links and notes are kept. Files that have gone from the drive stay
 in the list: that is the point of the archive.
@@ -109,7 +108,7 @@ def in_ps4_library(path: Path) -> bool:
 
 
 def add_ps4(data, idx, path: Path, test=False) -> str:
-    """A PS4 backport ZIP: the backport only. The base game and update it needs are named, not archived."""
+    """A PS4 backport ZIP: the backport only. People bring their own base game and update."""
     info = parse_name(path.name)
     if not info or not is_ps4(info["id"]):
         return "skip"
@@ -127,14 +126,9 @@ def add_ps4(data, idx, path: Path, test=False) -> str:
     extra |= {"target": info["tier"], "label": f"backport files {info['label']}".strip()} if test else {"tier": info["tier"]}
     side = side_notes(path)
     if side:
-        text = side[0].read_text(encoding="utf-8-sig", errors="replace").strip()
-        needs = re.search(r"(?im)^needs:[ \t]*(.+)$", text)
-        extra["needs"] = needs.group(1).strip() if needs else ""
-        extra["notes"] = (text.replace(needs.group(0), "", 1) if needs else text).strip()[:1500]
+        extra["notes"] = side[0].read_text(encoding="utf-8-sig", errors="replace").strip()[:1500]
     game = get_game(data, idx, info["id"], info["title"])
     rows = game.setdefault("tests" if test else "builds", [])
-    if not (extra.get("needs") or any(b["file"] == path.name and b.get("needs") for b in rows)):
-        print(f'No "Needs:" line for {path.name}: add it to a text file next to the ZIP')
     r = upsert(rows, path, extra)
     if test:
         next(d for d in rows if d["file"] == path.name).setdefault("status", "Needs testers")
