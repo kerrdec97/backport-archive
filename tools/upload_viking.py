@@ -19,8 +19,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from archive_common import (PRIVATE, all_items, fail, human_size, load_config, load_games,
+from archive_common import (PRIVATE, all_items, fail, human_size, is_ps4, load_config, load_games,
                             update_item)
+from scan_backports import sha256_of
 
 API = "https://vikingfile.com/api"
 UA = "backport-archive/1.0"
@@ -51,7 +52,7 @@ def put_part(url: str, chunk: bytes) -> str:
             time.sleep(5 * (attempt + 1))
 
 
-def upload(path: Path, user: str, folder: str) -> str:
+def upload(path: Path, user: str, folder: str, name: str) -> str:
     size = path.stat().st_size
     info = post_form(f"{API}/get-upload-url", {"size": size})
     part_size = int(info["partSize"])
@@ -62,7 +63,7 @@ def upload(path: Path, user: str, folder: str) -> str:
             print(f"    part {n}/{len(info['urls'])} ({human_size(len(chunk))})")
             parts.append((n, put_part(url, chunk)))
     fields = [("key", info["key"]), ("uploadId", info["uploadId"]),
-              ("name", path.name), ("user", user)]
+              ("name", name), ("user", user)]
     if folder:
         fields.append(("path", folder))
     for i, (n, etag) in enumerate(parts):
@@ -117,7 +118,8 @@ def main():
         reused = 0
         for g, b in todo:
             link = have.get((b["file"], int(b["size"])))
-            if link:
+            # A PS4 link takes any file, so the same name and size can still be a newer file.
+            if link and not is_ps4(g["id"]):
                 b["viking"] = link
                 update_item(b["file"], viking=link)
                 reused += 1
@@ -137,7 +139,9 @@ def main():
             print("    local file is gone, skipped")
             continue
         try:
-            b["viking"] = upload(path, user, cfg.get("viking_folder", ""))
+            if is_ps4(g["id"]):  # picked from any folder, so no scan has noticed a change since
+                update_item(b["file"], size=path.stat().st_size, sha256=sha256_of(path))
+            b["viking"] = upload(path, user, cfg.get("viking_folder", ""), b["file"])
             b["uploaded"] = time.strftime("%Y-%m-%d %H:%M")
             # Save only this file's link, so other scripts' changes are kept.
             update_item(b["file"], viking=b["viking"], uploaded=b["uploaded"])

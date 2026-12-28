@@ -226,6 +226,7 @@ svg.ic use { pointer-events: none; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 18px 16px; }
 .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(176px, 1fr); gap: 16px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .row::-webkit-scrollbar { display: none; }
+@media (min-width: 761px) { .row.few { grid-auto-columns: minmax(176px, 240px); } }  /* one or two PS4 games: normal-size cards */
 @media (min-width: 1300px) { .row { grid-auto-columns: calc((100% - 5 * 16px) / 6); } }
 .card {
   position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: var(--radius-lg); overflow: hidden;
@@ -554,7 +555,7 @@ a.genre:hover { color: var(--text); border-color: #3a4a66; }
 .test-hero h1 { font-size: 26px; margin: 2px 0 6px; }
 .test-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .test-step { display: flex; gap: 12px; padding: 12px; border-radius: var(--radius); background: var(--bg-2); border: 1px solid var(--line); }
-.test-step div { display: grid; gap: 2px; font-size: 13px; }
+.test-step div { display: grid; align-content: start; gap: 2px; font-size: 13px; }
 .test-step span { color: var(--text-2); }
 .howto-n.hot { background: var(--hot); color: #1a0d05; flex: none; }
 .test-card { border-color: var(--hot-line); }
@@ -786,4 +787,13 @@ code { font-family: var(--mono); font-size: 12.5px; background: var(--bg-2); bor
 }
 
 /* ---------- PS4 ---------- */
+.ps4-card { grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
+.ps4-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.ps4-link b { overflow-wrap: anywhere; }
+.ps4-link:last-child { padding-bottom: 0; }
+.ps4-link-act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+@media (max-width: 720px) {
+  .ps4-card, .ps4-link { grid-template-columns: 1fr; }
+  .ps4-link-act { justify-content: flex-start; }
+}
 .also-ps4 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 13px; color: var(--muted); }

@@ -10,13 +10,27 @@ struct ArchiveItem {
     QString file, kind, tier, label, version, added, localPath, state, viking, vault;
     qint64 size = 0;
     bool onDisk = false;
-    bool pending() const { return state != QLatin1String("published"); }
+    // "listing" = a PS4 listing without any link yet: nothing to upload.
+    bool pending() const { return state != QLatin1String("published") && state != QLatin1String("listing"); }
 };
 
 struct ArchiveGame {
     QString id, title, region, group, thumb;
     QList<ArchiveItem> items;
+    bool ps4() const { return id.startsWith(QLatin1String("CUSA")); }
 };
+
+// One link of a PS4 listing, as tools/ps4_entry.py prints it.
+struct GameLink {
+    QString name, file;
+    qint64 size = 0;
+    bool confirmed = false;
+    bool waiting = false;  // confirmed before it had a link
+};
+// The tool's last line is the list, the lines before it say what it did.
+bool parseLinks(const QByteArray& out, QList<GameLink>* links, QString* message);
+// The tool's own "ERROR: ..." line as a sentence, else its last line.
+QString toolError(const QString& stderrText);
 
 struct ArchiveStatus {
     bool ok = false;
@@ -40,7 +54,11 @@ QString dropKindName(DropKind k);
 DropKind guessKind(const QString& path);
 // Every archive file name must carry the title ID, or the tools cannot place it.
 bool hasTitleId(const QString& path);
+QString ps4Id(const QString& path);  // CUSA12345 in the name, or empty
 QString titleId(const QString& path);
+
+// A file dropped while this PS4 game is open belongs to it, unless its name has another game's ID.
+bool belongsTo(const QString& path, const QString& cusaId);
 
 // Copy a file or a whole folder into destDir. Returns the new path, or empty with *error set.
 // A file that is already inside destDir is left where it is.

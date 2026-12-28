@@ -22,6 +22,7 @@ private slots:
     void runnerRunsSteps();
     void runnerStopsOnFailure();
     void sizes();
+    void ps4Links();
 };
 
 void TestUploader::statusParses()
@@ -45,6 +46,35 @@ void TestUploader::statusParses()
     QCOMPARE(s.count("new"), 1);
     QVERIFY(s.needsPublish() == false);
     QVERIFY(s.games[0].items[1].pending());
+}
+
+void TestUploader::ps4Links()
+{
+    QList<GameLink> links;
+    QString msg;
+    QVERIFY(parseLinks("added \"Backport 1\" to X: a.zip, 1 B\r\n[{\"file\": \"a.zip\", \"name\": \"Backport 1\", \"size\": 28725272, "
+                       "\"confirmed\": false}, {\"file\": \"b\", \"name\": \"DLC \xc3\xa4\", \"size\": 5000000000, \"confirmed\": true}]\r\n", &links, &msg));
+    QCOMPARE(links.size(), 2);
+    QCOMPARE(links[0].name, QString("Backport 1"));
+    QCOMPARE(links[1].size, qint64(5000000000));
+    QVERIFY(links[1].confirmed);
+    QCOMPARE(msg, QString("Added \"Backport 1\" to X: a.zip, 1 B"));
+    links.clear();
+    QVERIFY(parseLinks("[]", &links, &msg) && links.isEmpty() && msg.isEmpty());
+    QVERIFY(!parseLinks("", &links, &msg));
+    QVERIFY(!parseLinks("boom", &links, &msg));
+    QCOMPARE(toolError("warning\nERROR: file not found: x\r\n"), QString("File not found: x"));
+    QVERIFY(!toolError("").isEmpty());
+    ArchiveItem i;
+    i.state = "listing";
+    QVERIFY(!i.pending());
+    ArchiveGame g;
+    g.id = "CUSA26605";
+    QVERIFY(g.ps4());
+    QCOMPARE(ps4Id("C:/x/PS4 5.05 cusa26605 y.zip"), g.id);
+    QVERIFY(ps4Id("C:/CUSA26605/y.zip").isEmpty());
+    QVERIFY(belongsTo("C:/x/restore.zip", g.id) && belongsTo("C:/x/PS4 CUSA26605 y.zip", g.id));
+    QVERIFY(!belongsTo("C:/x/FW 4xx PPSA28502 y.zip", g.id) && !belongsTo("C:/x/CUSA11111 y.zip", g.id));
 }
 
 void TestUploader::statusRejectsJunk()

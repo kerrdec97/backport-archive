@@ -31,7 +31,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from archive_common import (DLC_DIR_RE, DLC_ZIPS, ListLock, fail, game_index, human_size, load_config,
+from archive_common import (DLC_DIR_RE, DLC_ZIPS, ListLock, all_items, fail, game_index, human_size, load_config,
                             is_ps4, load_games, new_game, parse_name, save_games)
 
 TIER_ORDER = {"FW 4.xx": 0, "FW 4.xx standalone": 1, "FW 5.xx+": 2, "PS5 Pro 9.xx+": 3}
@@ -116,6 +116,14 @@ def add_ps4(data, idx, path: Path, test=False) -> str:
     if info["label"] and not test:
         print(f'A confirmed PS4 build has no text after "backport files": {path.name}')
         return "skip"
+    # A link with a typed name is the owner's own entry: the scan never renames it or adds a second one.
+    named = next((b for b in all_items(idx.get(info["id"], {})) if b.get("named") and b["file"].lower() == path.name.lower()), None)
+    if named and named in idx[info["id"]].get("tests", []) and named["file"] == path.name and Path(named.get("local_path") or "-").exists() \
+            and path.samefile(named["local_path"]):
+        return upsert([named], path, {})  # a new version of the ZIP is uploaded again, under the same typed name
+    if named:
+        print(f'Already in the list as "{named["label"]}": {path.name}')
+        return "same"
     # Links and test reports are kept by file name, so a test and a confirmed build never share one.
     other = (idx.get(info["id"]) or {}).get("builds" if test else "tests", [])
     if any(b["file"].lower() == path.name.lower() for b in other):

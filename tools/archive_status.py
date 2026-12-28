@@ -15,8 +15,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from archive_common import (COVERS, PRIVATE, ROOT, all_items, load_config, load_games,
-                            load_json)
+from archive_common import (COVERS, PRIVATE, ROOT, all_items, is_listing, is_ps4, load_config, load_games,
+                            load_json, typed_name, vault_groups)
 
 THUMBS = PRIVATE / "thumbs"
 
@@ -52,7 +52,7 @@ def published_files(password):
         data = json.loads(AESGCM(key).decrypt(b(blob["iv"]), b(blob["data"]), None))
     except Exception:
         return None, ""
-    files = {x["file"] for g in data["games"] for k in ("builds", "dlc", "fixes", "tests")
+    files = {x["file"]: x.get("label", "") for g in data["games"] for k in ("builds", "dlc", "fixes", "tests")
              for x in g.get(k, []) if x.get("vault")}
     return files, data.get("built", "")
 
@@ -87,20 +87,27 @@ def main():
 
     games = []
     for g in data["games"]:
-        links = [x["viking"] for x in all_items(g) if x.get("viking")]
-        v = vaults.get(g["id"])
-        vault_ok = bool(v) and v.get("sig") == hashlib.sha1("\n".join(links).encode()).hexdigest()
+        ps4 = is_ps4(g["id"])
+        vault_of = {}
+        for vid, _, group in vault_groups(g):
+            v = vaults.get(vid)
+            sig = hashlib.sha1("\n".join(x["viking"] for x in group).encode()).hexdigest()
+            for x in group:
+                vault_of[id(x)] = (v, bool(v) and v.get("sig") == sig)
         items = []
         for kind, rows in (("build", g["builds"]), ("dlc", g.get("dlc", [])), ("fix", g.get("fixes", [])),
                            ("test", g.get("tests", []))):
             for x in rows:
                 local = x.get("local_path", "")
                 on_disk = bool(local) and Path(local).exists()
-                if not x.get("viking"):
+                v, vault_ok = vault_of.get(id(x), (None, False))
+                if ps4 and is_listing(x):
+                    state = "listing"
+                elif not x.get("viking"):
                     state = "new" if on_disk else "missing"
                 elif not vault_ok:
                     state = "uploaded"
-                elif pub is not None and x["file"] not in pub:
+                elif pub is not None and (x["file"] not in pub or ps4 and pub[x["file"]] != typed_name(x)):
                     state = "ready"
                 else:
                     state = "published"
@@ -117,6 +124,9 @@ def main():
             "region": g.get("region", ""), "group": groups.get(g["id"], ""),
             "thumb": str(thumb) if thumb.exists() else "", "items": items,
         })
+    # Taken off the list, but still on the site: that needs a publish too.
+    listed = {x["file"] for g in data["games"] for x in all_items(g)}
+    gone = [f for f in pub or {} if f not in listed]
     out = {
         "config": {
             "password_set": len(cfg.get("site_password", "")) >= 8,
@@ -131,7 +141,7 @@ def main():
         },
         "site": {
             "url": site_url(), "built": built, "readable": pub is not None,
-            "unsaved_changes": bool(dirty.strip()), "unpushed_commits": int(ahead.strip() or 0),
+            "unsaved_changes": bool(dirty.strip() or gone), "unpushed_commits": int(ahead.strip() or 0),
         },
         "games": games,
     }

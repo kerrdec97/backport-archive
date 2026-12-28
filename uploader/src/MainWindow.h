@@ -54,6 +54,8 @@ private:
     void fillPending();
     void fillLibrary();
     void showGame(const QString& id);
+    void editLinks(const QStringList& dropped = {});
+    bool ps4GameOpen() const;  // the Library page shows a PS4 game: dropped files are for it
     void updatePublishButton();
 
     void addPaths(const QStringList& paths, DropKind forced = DropKind::Unknown);
@@ -110,6 +112,8 @@ private:
     QLabel* m_dMeta = nullptr;
     QLabel* m_dFiles = nullptr;
     QPushButton* m_dSite = nullptr;
+    QPushButton* m_dLinks = nullptr;
+    QCheckBox* m_ps4Only = nullptr;
 
     QLineEdit* m_setArchive = nullptr;
     QLineEdit* m_setPython = nullptr;

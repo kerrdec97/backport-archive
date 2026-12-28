@@ -19,11 +19,11 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_config, load_games,
-                            is_ps4, load_json, save_json)
+                            is_ps4, load_json, save_json, typed_name, vault_groups)
 
 ITERATIONS = 310_000
 PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault", "tested", "pssr",
-                     "notes")  # notes: PS4 backports
+                     "notes", "label")  # notes, label: PS4
 PUBLIC_DLC_KEYS = ("file", "version", "contents", "size", "added", "added_at", "sha256", "vault", "tested")
 PUBLIC_TEST_KEYS = ("file", "version", "label", "target", "status", "notes", "contents", "size", "added", "added_at",
                     "sha256", "vault", "tested", "pssr")  # pssr: "yes" / "no", read from the build's own files
@@ -105,11 +105,12 @@ def main():
             x["tested"] = [r for r in compat.get(x["file"], []) if isinstance(r, dict) and (r.get("fw") or r.get("console"))]
     # Only the LinkVault link is published: the vault page lists VikingFile and the other hosts.
     for g in data["games"]:
-        v = vaults.get(g["id"])
-        if v:
-            for x in g["builds"] + g.get("dlc", []) + g.get("fixes", []) + g.get("tests", []):
-                if x.get("viking") and not x.get("vault"):
-                    x["vault"] = v["url"]
+        for x in g["builds"] + g.get("tests", []) if is_ps4(g["id"]) else []:
+            x["label"] = typed_name(x)
+        for vid, _, items in vault_groups(g):
+            for x in items:
+                if vid in vaults and not x.get("vault"):
+                    x["vault"] = vaults[vid]["url"]
     games = []
     for g in data["games"]:
         def tag(rows, keys):

@@ -50,6 +50,26 @@ def all_items(game):
     return (list(game.get("builds", [])) + list(game.get("dlc", [])) + list(game.get("fixes", []))
             + list(game.get("tests", [])))
 
+
+def is_listing(x) -> bool:
+    """A PS4 entry that has no link and no file yet: it only holds the game's place on the site."""
+    return not (x.get("viking") or x.get("local_path") or x.get("stamp"))
+
+
+def typed_name(x) -> str:
+    """The name the owner typed for a PS4 link in the uploader app; empty for a file found by the scan."""
+    return x.get("label", "") if x.get("named") else ""
+
+
+def vault_groups(game):
+    """Which links share one LinkVault page: (key in vaults.json, name to add to the title, items).
+    PS5: one page per game. PS4: one page per link, because each has its own name on the site."""
+    linked = [x for x in all_items(game) if x.get("viking")]
+    if not is_ps4(game["id"]):
+        return [(game["id"], "", linked)] if linked else []
+    return [(f"{game['id']}:{x['viking'].rsplit('/', 1)[1]}", typed_name(x), [x]) for x in linked]
+
+
 # "FW 4xx PPSA28502 Pure Pool Pro (01.011.000) backport files.zip"
 NAME_RE = re.compile(
     r"^(?P<tier>.+?)\s+(?P<id>PPSA\d{5})\s+(?P<title>.+?)\s+\((?P<ver>\d{2}\.\d{3}\.\d{3})\)\s+backport files\.zip$",
@@ -160,18 +180,25 @@ class ListLock:
             try:
                 self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 return self
-            except FileExistsError:
-                # A lock older than 10 minutes was left by a killed script.
-                if time.time() - self.path.stat().st_mtime > 600:
-                    self.path.unlink(missing_ok=True)
-                    continue
+            except (FileExistsError, PermissionError):
+                # A lock left by a stopped script is cleared. Windows refuses to delete one that is still in
+                # use; elsewhere only a lock older than 10 minutes counts as left behind.
+                try:
+                    if os.name == "nt" or time.time() - self.path.stat().st_mtime > 600:
+                        self.path.unlink()
+                        continue
+                except OSError:
+                    pass
                 if time.time() - start > self.timeout:
                     fail("games.json is locked by another script (private/games.lock)")
                 time.sleep(0.5)
 
     def __exit__(self, *exc):
         os.close(self.fd)
-        self.path.unlink(missing_ok=True)
+        try:
+            self.path.unlink(missing_ok=True)
+        except PermissionError:
+            pass  # a waiting script has already cleared it and taken its turn
 
 
 def update_item(file_name: str, **fields):

@@ -1,4 +1,4 @@
-"""Put every game's VikingFile links into LinkVault: one vault per game.
+"""Put every game's VikingFile links into LinkVault: one vault per PS5 game, one per PS4 link.
 
   python tools/linkvault_sync.py           create/update vaults, then start re-upload to your hosts
   python tools/linkvault_sync.py --status  show which hosts each vault is still missing
@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.request
 
-from archive_common import PRIVATE, all_items, fail, load_config, load_games, load_json, save_json
+from archive_common import PRIVATE, fail, load_config, load_games, load_json, save_json, vault_groups
 
 API = "https://link-vault.org"
 VAULTS = PRIVATE / "vaults.json"
@@ -79,13 +79,12 @@ def main():
     titles = load_json(PRIVATE / "titles.json", {})  # same display names as the site
     done = 0
     last_reupload = 0.0
-    for g in data["games"]:
-        links = [x["viking"] for x in all_items(g) if x.get("viking")]
-        if not links:
-            continue
+    for g, vid, name, items in [(g, *v) for g in data["games"] for v in vault_groups(g)]:
+        links = [x["viking"] for x in items]
         sig = hashlib.sha1("\n".join(links).encode()).hexdigest()
-        have = vaults.get(g["id"])
-        title = f"{titles.get(g['id'], {}).get('title') or g['title']} ({g['id']})"[:150]
+        have = vaults.get(vid)
+        shown = titles.get(g["id"], {}).get("title") or g["title"]
+        title = f"{shown}{' - ' + name if name else ''} ({g['id']})"[:150]
         if have and have.get("sig") == sig and have.get("title") == title:
             continue
         links_changed = not have or have.get("sig") != sig
@@ -108,7 +107,7 @@ def main():
         if code != 200 or not slug:
             print(f"{g['id']} {g['title']}: FAILED ({code}) {r}")
             continue
-        vaults[g["id"]] = {"slug": slug, "url": f"{API}/c/{slug}", "title": title, "sig": sig,
+        vaults[vid] = {"slug": slug, "url": f"{API}/c/{slug}", "title": title, "sig": sig,
                            "links": len(links), "updated": time.strftime("%Y-%m-%d %H:%M")}
         save_json(VAULTS, vaults)
         print(f"{g['id']} {g['title']}: {'updated' if have else 'created'} {API}/c/{slug} ({len(links)} links)")

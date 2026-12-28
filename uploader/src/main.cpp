@@ -14,7 +14,7 @@ QFrame#header { background: #120f1b; border-bottom: 1px solid #241f33; }
 QLabel#logo { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #78f5d0, stop:1 #b07eff); border-radius: 11px; font-weight: 800; font-size: 13pt; color: #120f1b; }
 QLabel#appTitle { font-size: 14pt; font-weight: 600; }
 QLabel#appTitle2 { font-size: 14pt; font-weight: 700; color: #78f5d0; }
-QLabel#muted, QLabel#hint { color: #9a94b8; }
+QLabel#muted, QLabel#hint, QLabel#linkNote { color: #9a94b8; }
 QLabel#section { font-size: 9pt; font-weight: 700; color: #78f5d0; letter-spacing: 1px; }
 QLabel#empty { color: #6f6a8a; padding: 30px; font-size: 10.5pt; }
 QLabel#chip { border-radius: 11px; padding: 4px 12px; font-size: 9pt; font-weight: 600; background: #1d1929; color: #9a94b8; }

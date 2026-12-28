@@ -111,6 +111,49 @@ QString titleId(const QString& path)
 
 bool hasTitleId(const QString& path) { return !titleId(path).isEmpty(); }
 
+QString ps4Id(const QString& path)
+{
+    static const QRegularExpression re(QStringLiteral("CUSA\\d{5}"), QRegularExpression::CaseInsensitiveOption);
+    return re.match(QFileInfo(path).fileName()).captured(0).toUpper();
+}
+
+bool belongsTo(const QString& path, const QString& cusaId)
+{
+    const QString other = ps4Id(path);
+    return !hasTitleId(path) && (other.isEmpty() || other == cusaId);
+}
+
+bool parseLinks(const QByteArray& out, QList<GameLink>* links, QString* message)
+{
+    QStringList lines = QString::fromUtf8(out).split('\n', Qt::SkipEmptyParts);
+    if (lines.isEmpty())
+        return false;
+    const QJsonDocument doc = QJsonDocument::fromJson(lines.takeLast().trimmed().toUtf8());
+    if (!doc.isArray())
+        return false;
+    for (const QJsonValue& v : doc.array()) {
+        const QJsonObject o = v.toObject();
+        links->append({o.value("name").toString(), o.value("file").toString(), o.value("size").toInteger(),
+                       o.value("confirmed").toBool(), o.value("waiting").toBool()});
+    }
+    QString text = lines.join(' ').simplified();
+    if (!text.isEmpty())
+        text[0] = text[0].toUpper();
+    *message = text;
+    return true;
+}
+
+QString toolError(const QString& stderrText)
+{
+    const QStringList lines = stderrText.split('\n', Qt::SkipEmptyParts);
+    QString line = lines.isEmpty() ? QStringLiteral("It did not work, and the tool gave no reason.") : lines.last().trimmed();
+    if (line.startsWith(QLatin1String("ERROR: ")))
+        line = line.mid(7);
+    if (!line.isEmpty())
+        line[0] = line[0].toUpper();
+    return line;
+}
+
 DropKind guessKind(const QString& path)
 {
     const QFileInfo fi(path);
@@ -167,6 +210,7 @@ QString stateText(const QString& state)
     if (state == "ready") return QStringLiteral("In LinkVault");
     if (state == "published") return QStringLiteral("Online");
     if (state == "missing") return QStringLiteral("File missing");
+    if (state == "listing") return QStringLiteral("No link yet");
     return state;
 }
 
@@ -204,8 +248,10 @@ QString defaultArchiveDir()
         if (!d.cdUp())
             break;
     }
-    const QString usual = QStringLiteral("D:/GITHUB/ps5-backport-archive");
-    return isArchiveDir(usual) ? usual : QString();
+    for (const char* usual : {"E:/BACKPORT/GITHUB/ps5-backport-archive", "D:/GITHUB/ps5-backport-archive"})
+        if (isArchiveDir(QString::fromLatin1(usual)))
+            return QString::fromLatin1(usual);
+    return {};
 }
 
 QString path(const QString& archiveDir) { return QDir(archiveDir).filePath("private/config.json"); }

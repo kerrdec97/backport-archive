@@ -1,33 +1,46 @@
-"""PS4 entries without the file: add a game from its param.sfo now, its link later.
+"""PS4 listings: add a game from its param.sfo now, then as many named links as needed.
 
   python tools/ps4_entry.py add "<param.sfo>" ["<update's param.sfo>"] [--fw 5.05]
   python tools/ps4_entry.py add CUSA26605 --title "The Pedestrian" --version 01.01
-  python tools/ps4_entry.py link CUSA26605 https://vikingfile.com/f/XXXXXXXXXX
+  python tools/ps4_entry.py link CUSA26605 "Backport 1" https://vikingfile.com/f/XXXXXXXXXX
+  python tools/ps4_entry.py link CUSA26605 "DLC test" "D:\\files\\my test.zip"
+  python tools/ps4_entry.py rename CUSA26605 "Backport 1" "Backport 1 (saves fixed)"
+  python tools/ps4_entry.py remove CUSA26605 "Backport 1"
 
-add   puts the game under "PS4 tests" with its name and version, and "Link coming soon". Give the
-      update's param.sfo too (or alone) when there is one. --fw is the lowest PS4 firmware the
-      backport is made for (default 5.05). Running it again updates the entry.
-link  sets the download of the backport files ZIP, after asking VikingFile for its name and size.
-      A package (.pkg) is refused: the archive holds backport files, never the game or its update.
-When a tester confirms it: confirm_test.py CUSA26605 --fw 5.05 --console PS4 --date YYYY-MM-DD.
-Afterwards run fetch_covers.py, fetch_details.py <ID>, linkvault_sync.py, build_site.py, publish_site.py.
+add     puts the game under "PS4 tests" with its name and version, and "Link coming soon". Give the
+        update's param.sfo too (or alone) when there is one. --fw is the lowest PS4 firmware the
+        backport is made for (default 5.05). Running it again updates the listing.
+link    adds a link under any name: a VikingFile link, or a file on this PC, which upload_viking.py
+        uploads. Full base game and update packages are refused: everyone with the site password
+        could download them.
+        --confirmed: this is the file of the backport that was confirmed before it had a link.
+remove  takes a link off the list; the file stays on VikingFile.
+The uploader app's "Links" window runs link, rename and remove. Every command prints the game's links
+as one JSON line at the end.
+When a tester confirms a link: confirm_test.py CUSA26605 --file "Backport 1" --fw 5.05 --console PS4
+--date YYYY-MM-DD. Afterwards run fetch_covers.py, fetch_details.py <ID>, linkvault_sync.py,
+build_site.py and publish_site.py (the app's Upload & publish does all of these).
 """
 import argparse
+import json
 import re
+import shutil
 import struct
 import sys
+import tempfile
 import time
+import zipfile
 from pathlib import Path
 
-from archive_common import ListLock, all_items, fail, game_index, human_size, load_games, parse_name, save_games
+from archive_common import (PRIVATE, ListLock, all_items, fail, game_index, human_size, is_listing, is_ps4,
+                            load_config, load_games, load_json, parse_name, save_games, save_json)
 from scan_backports import get_game
 from upload_viking import API, post_form
 
 
-def read_sfo(path: Path) -> dict:
-    b = path.read_bytes()
+def read_sfo(b: bytes) -> dict:
     if b[:4] != b"\0PSF":
-        fail(f"not a param.sfo: {path}")
+        fail("not a param.sfo")
     keys, data, count = struct.unpack_from("<III", b, 8)
     out = {}
     for i in range(count):
@@ -42,13 +55,31 @@ def clean_title(t: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[™®©]", "", t)).strip()
 
 
+def listing(file, version, target):
+    return {"file": file, "viking": "", "vault": "", "size": 0, "status": "Waiting for testing", "version": version,
+            "target": target, "label": "backport files", "added": time.strftime("%Y-%m-%d"),
+            "added_at": time.strftime("%Y-%m-%d %H:%M")}
+
+
+def listing_file(gid, title, version, fw):
+    safe = re.sub(r"\s+", " ", re.sub(r'[<>:"/\\|?*]', " ", title)).strip()
+    return f"PS4 {fw} {gid} {safe} ({version}) backport files.zip"
+
+
+def show(game):
+    """The game's links as the app reads them."""
+    rows = [(x, True) for x in game["builds"]] + [(x, False) for x in game["tests"] if not is_listing(x)]
+    print(json.dumps([{"file": x["file"], "name": x.get("label", ""), "size": x.get("size", 0),
+                       "confirmed": done, "waiting": is_listing(x)} for x, done in rows], ensure_ascii=False))
+
+
 def add(a):
     gid, title, versions = "", a.title, {}
     for src in a.what:
         if re.fullmatch(r"CUSA\d{5}", src, re.IGNORECASE):
             gid = src.upper()
             continue
-        sfo = read_sfo(Path(src))
+        sfo = read_sfo(Path(src).read_bytes())
         if gid and sfo["TITLE_ID"] != gid:
             fail(f"these are two different games: {gid} and {sfo['TITLE_ID']}")
         gid, title = sfo["TITLE_ID"], title or clean_title(sfo["TITLE"])
@@ -57,8 +88,7 @@ def add(a):
     if not (gid and title and version):
         fail("give a param.sfo, or a title ID with --title and --version")
     # The name the ZIP will have, so a later scan of the real file fills in this same entry.
-    safe = re.sub(r"\s+", " ", re.sub(r'[<>:"/\\|?*]', " ", title)).strip()
-    file = f"PS4 {a.fw} {gid} {safe} ({version}) backport files.zip"
+    file = listing_file(gid, title, version, a.fw)
     info = parse_name(file) or fail(f"cannot make a file name from this: {file}")
     with ListLock():
         data = load_games()
@@ -67,41 +97,215 @@ def add(a):
             fail(f"already confirmed and in PS4 backports: {file}")
         game = get_game(data, idx, gid, title)
         tests = game.setdefault("tests", [])
-        item = next((t for t in tests if t["file"] == file), None)
-        new = item is None
-        if new:
-            item = {"file": file, "viking": "", "vault": "", "size": 0, "status": "Waiting for testing",
-                    "added": time.strftime("%Y-%m-%d"), "added_at": time.strftime("%Y-%m-%d %H:%M")}
-            tests.append(item)
-        item.update({"version": version, "target": info["tier"], "label": "backport files"})
-        item.pop("needs", None)
+        linked = [t for t in tests if not is_listing(t)]
+        for t in linked:
+            t.update({"version": version, "target": info["tier"]})
+        if not linked:
+            game["tests"] = [listing(file, version, info["tier"])]
         save_games(data)
-    print(f"{'added' if new else 'updated'} under PS4 tests: {title} ({gid}) {version}, {info['tier']}")
+        print(f"listed under PS4 tests: {title} ({gid}) {version}, {info['tier']}")
+        show(game)
+
+
+def package_kind(f) -> str | None:
+    """None = not a package; else its category (gd base game, gp update, ac DLC), or "?" when unreadable."""
+    head = f.read(0x20)
+    if head[:4] == b"\x7fFIH":  # a PS5 package
+        return "ps5"
+    if head[:4] != b"\x7fCNT":
+        return None
+    count, table = struct.unpack_from(">I", head, 0x10)[0], struct.unpack_from(">I", head, 0x18)[0]
+    f.seek(table)
+    rows = f.read(32 * min(count, 4096))
+    for i in range(len(rows) // 32):
+        kind, _, _, _, offset, size = struct.unpack_from(">6I", rows, i * 32)
+        if kind == 0x1000:
+            f.seek(offset)
+            sfo = f.read(size)
+            return (read_sfo(sfo).get("CATEGORY", "") if sfo[:4] == b"\0PSF" else "") or "?"
+    return "?"
+
+
+def is_dlc_name(name: str) -> bool:
+    std = re.search(r"-A(\d{4})-V\d{4}", name, re.IGNORECASE)  # A0000 = DLC, A0100 and up = game or update
+    if std:
+        return std.group(1) == "0000"
+    return "dlc" in name.lower() and not re.search(r"(full|base)[ _.-]*game", name, re.IGNORECASE)
+
+
+def refuse_full_game(name: str, path: Path | None = None):
+    """Base game and update packages never go on the site; DLC packages and everything else may.
+    Looks at what a file is, also inside a ZIP; a link (and a RAR) can only be judged by its name."""
+    def check(shown: str, kind: str | None):
+        base = re.split(r"[\\/]", shown)[-1]
+        if kind is None and not re.search(r"\.pkg(\.\d+)?$", base, re.IGNORECASE):
+            return
+        unknown = kind in (None, "?")
+        if is_dlc_name(base) if unknown else kind.startswith("ac"):
+            return
+        fail(f"{shown}: Full base game and update packages can't go on the site: everyone with the site password "
+             "could download them. Send those to your tester directly."
+             + (' If this is a DLC package, put "DLC" in its file name.' if unknown else ""))
+    if not path:
+        return check(name, None)
+    with open(path, "rb") as f:
+        check(name, package_kind(f))
+    def look_inside(shown: str, archive, depth: int):
+        with zipfile.ZipFile(archive) as z:
+            for n in z.infolist():
+                inner = f"{shown}, {n.filename}"
+                try:
+                    with z.open(n) as f:
+                        check(inner, package_kind(f))
+                    if depth and n.filename.lower().endswith(".zip"):
+                        with z.open(n) as f, tempfile.TemporaryFile() as tmp:
+                            shutil.copyfileobj(f, tmp, 1 << 20)
+                            if zipfile.is_zipfile(tmp):
+                                look_inside(inner, tmp, depth - 1)
+                except (RuntimeError, NotImplementedError, zipfile.BadZipFile):  # protected or damaged
+                    check(inner, None)
+
+    if zipfile.is_zipfile(path):
+        look_inside(name, path, 3)
+
+
+def find_game(data, gid):
+    if not is_ps4(gid):
+        fail(f"{gid} is not a PS4 title ID (CUSA...)")
+    return game_index(data).get(gid.upper()) or fail(f"{gid.upper()} has no listing yet")
+
+
+def find_link(game, name):
+    """By its exact file name (what the app sends), or by the name on the site."""
+    rows = [t for t in game["tests"] if not is_listing(t)]
+    hits = ([t for t in rows if t["file"] == name]
+            or [t for t in rows if t.get("label", "").lower() == name.strip().lower()])
+    if len(hits) != 1:
+        fail(f'{len(hits) or "no"} test link{"s" if hits else ""} called "{name}"' + ("; give the file name" if hits else ""))
+    return hits[0]
+
+
+def free_name(game, name, but=None):
+    name = re.sub(r"\s+", " ", name).strip()
+    if not name or len(name) > 60 or re.search("[<>]", name):
+        fail("type a name of 1 to 60 characters, without < or >")
+    if any(x is not but and not is_listing(x) and x.get("label", "").lower() == name.lower()
+           for x in game["builds"] + game["tests"]):
+        fail(f'this game already has a link called "{name}"')
+    return name
 
 
 def link(a):
-    m = re.fullmatch(r"https://(?:www\.)?vikingfile\.com/f/(\w+)", a.url.strip())
-    if not m:
-        fail("give the VikingFile link (https://vikingfile.com/f/...); linkvault_sync.py makes the LinkVault page from it")
-    r = post_form(f"{API}/check-file", {"hash": m.group(1)})
-    r = r[0] if isinstance(r, list) else r
-    if not r.get("exist"):
-        fail(f"VikingFile does not have this file: {a.url}")
-    if not r["name"].lower().endswith(".zip"):
-        fail(f"this is not a backport files ZIP: {r['name']} ({human_size(int(r['size']))})")
+    gid, what = a.id.upper(), a.what.strip().strip('"')
+    new = {"viking": "", "vault": "", "status": "Needs testers", "added": time.strftime("%Y-%m-%d"),
+           "added_at": time.strftime("%Y-%m-%d %H:%M")}
+    path = None if re.match(r"https?://", what) else Path(what)
+    m = re.fullmatch(r"(?:https?://)?(?:www\.)?vikingfile\.com/f/(\w+)/?(?:[?#].*)?", what, re.IGNORECASE)
+    if m:
+        try:
+            r = post_form(f"{API}/check-file", {"hash": m.group(1)})
+        except (OSError, ValueError):
+            fail("could not reach VikingFile. Check the internet connection and press Add again")
+        r = r[0] if isinstance(r, list) else r
+        if not r.get("exist"):
+            fail(f"VikingFile does not have this file: {what}")
+        path, file = None, r["name"]
+        refuse_full_game(file)
+        new |= {"viking": f"https://vikingfile.com/f/{m.group(1)}", "size": int(r["size"]),
+                "uploaded": time.strftime("%Y-%m-%d %H:%M")}
+    elif path and path.is_file():
+        path = path.resolve()
+        file = path.name
+        refuse_full_game(file, path)
+        new |= {"local_path": str(path), "size": path.stat().st_size}  # upload_viking.py adds the checksum
+    elif not path or re.match(r"(www\.)?[\w-]+(\.[\w-]+)+/", what):
+        fail("only VikingFile links work here (https://vikingfile.com/f/...). For anything else, choose the file itself")
+    else:
+        fail(f"file not found: {what}")
+    ids = set(re.findall(r"(?:CUSA|PPSA)\d{5}", file.upper()))
+    if ids and gid not in ids:
+        fail(f"{file} is named for {', '.join(sorted(ids))}, not for this game ({gid})")
     with ListLock():
         data = load_games()
-        game = game_index(data).get(a.id.upper()) or fail(f"{a.id} is not in the list")
-        rows = [x for x in all_items(game) if a.file.lower() in x["file"].lower()]
-        if len(rows) != 1:
-            fail(f"{len(rows)} entries match; name one with --file: {[x['file'] for x in all_items(game)]}")
-        x = rows[0]
-        if x.get("stamp") and x["size"] != int(r["size"]):
-            fail(f"the ZIP on this PC is {human_size(x['size'])}, the one behind the link {human_size(int(r['size']))}")
-        x.update({"viking": f"https://vikingfile.com/f/{m.group(1)}", "size": int(r["size"]),
-                  "uploaded": time.strftime("%Y-%m-%d %H:%M")})
+        game = find_game(data, gid)
+        name = free_name(game, a.name)
+        if new["viking"] and any(x.get("viking") == new["viking"] for x in all_items(game)):
+            fail("this link is already on this game")
+        waiting = next((b for b in game["builds"] if is_listing(b)), None)
+        if a.confirmed and not waiting:
+            fail("no confirmed backport of this game is waiting for a link")
+        same = next((t for t in game["tests"] if path and Path(t.get("local_path") or "-").exists()
+                     and path.samefile(t["local_path"])), None)
+        if same and (a.confirmed or same.get("named") and not same.get("viking")):
+            fail(f'this file is already under PS4 tests as "{same["label"]}"')
+        if same and not same.get("named"):  # found by the scan before: that entry takes the name
+            same.update({"label": name, "named": True})
+            save_games(data)
+            print(f'named "{name}": {same["file"]}')
+            return show(game)
+        like = (game["tests"] or game["builds"] or [{}])[0]
+        # The entry that is filled in or makes way; every other file name in the list stays different,
+        # because links and test reports are kept by file name.
+        gives_way = [waiting] if a.confirmed else [t for t in game["tests"] if is_listing(t)]
+        taken = {x["file"].lower() for g in data["games"] for x in all_items(g) if not any(x is t for t in gives_way)}
+        stem, dot, ext = file.rpartition(".") if "." in file else (file, "", "")
+        n = 1
+        while file.lower() in taken:
+            file = f"{stem} ({name}{'' if n == 1 else f' {n}'}){dot}{ext}"
+            n += 1
+        new |= {"file": file, "label": name, "named": True}
+        if a.confirmed:
+            compat = load_json(PRIVATE / "compat.json", {})  # the reports are kept by file name
+            old = waiting["file"]
+            compat[file] = compat.get(old, [])
+            save_json(PRIVATE / "compat.json", compat)  # both names until the list is saved, so a stop loses nothing
+            del new["status"]
+            waiting.update(new)
+        else:
+            new |= {"version": like.get("version", ""), "target": like.get("target") or like.get("tier", "")}
+            game["tests"] = [t for t in game["tests"] if not is_listing(t)] + [new]
         save_games(data)
-    print(f"link set: {x['file']}\n  behind it: {r['name']}, {human_size(int(r['size']))}")
+        if a.confirmed and old != file:
+            del compat[old]
+            save_json(PRIVATE / "compat.json", compat)
+        print(f'added "{name}" to {game["title"]}: {file}, {human_size(new["size"])}')
+        show(game)
+
+
+def rename(a):
+    with ListLock():
+        data = load_games()
+        game = find_game(data, a.id)
+        x = find_link(game, a.name)
+        old = x.get("label", "")
+        x.update({"label": free_name(game, a.new, but=x), "named": True})
+        save_games(data)
+        print(f'renamed "{old}" to "{x["label"]}"')
+        show(game)
+
+
+def remove(a):
+    with ListLock():
+        data = load_games()
+        game = find_game(data, a.id)
+        x = find_link(game, a.name)
+        cfg, zip_path = load_config(), Path(x.get("local_path") or "-")
+        scanned = [Path(d) for k in ("ps4_test_dirs", "ps4_dirs", "test_dirs", "backport_dirs") for d in cfg.get(k, [])]
+        if parse_name(zip_path.name) and zip_path.is_file() and any(d.is_dir() and zip_path.parent.samefile(d) for d in scanned):
+            fail(f"this file is in {zip_path.parent}, so it would be found and listed again. "
+                 "Move it out of that folder first, then remove it here")
+        game["tests"].remove(x)
+        if not game["tests"] and not game["builds"]:  # keep the game's place on the site
+            fw = re.search(r"\d+\.\d+", x.get("target", ""))
+            game["tests"] = [listing(listing_file(game["id"], game["title"], x["version"], fw.group(0) if fw else "5.05"),
+                                     x["version"], x["target"])]
+        save_games(data)
+        print(f'removed "{x["label"]}"; the file itself is still on VikingFile' if x.get("viking") else f'removed "{x["label"]}"')
+        show(game)
+
+
+def links(a):
+    show(find_game(load_games(), a.id))
 
 
 def main():
@@ -113,11 +317,14 @@ def main():
     q.add_argument("--version", default="")
     q.add_argument("--fw", default="5.05")
     q.set_defaults(fn=add)
-    q = sub.add_parser("link")
-    q.add_argument("id")
-    q.add_argument("url")
-    q.add_argument("--file", default="")
-    q.set_defaults(fn=link)
+    for cmd, fn, args in (("link", link, ("id", "name", "what")), ("rename", rename, ("id", "name", "new")),
+                          ("remove", remove, ("id", "name")), ("links", links, ("id",))):
+        q = sub.add_parser(cmd)
+        for x in args:
+            q.add_argument(x)
+        if cmd == "link":
+            q.add_argument("--confirmed", action="store_true")
+        q.set_defaults(fn=fn)
     a = p.parse_args()
     a.fn(a)
 

@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
 
 # Backport Archive Uploader: Windows front end for the archive tools in ../tools.
-project(BackportArchiveUploader VERSION 1.0.0 LANGUAGES CXX)
+project(BackportArchiveUploader VERSION 1.1.0 LANGUAGES CXX)
 
-set(UPLOADER_VERSION_LABEL "1.0")
+set(UPLOADER_VERSION_LABEL "1.1")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -27,6 +27,7 @@ target_link_libraries(uploadercore PUBLIC Qt6::Core Qt6::Concurrent)
 add_executable(BackportUploader WIN32
     src/main.cpp
     src/MainWindow.h src/MainWindow.cpp
+    src/LinksDialog.h src/LinksDialog.cpp
     resources/app.qrc resources/app.rc)
 set_target_properties(BackportUploader PROPERTIES OUTPUT_NAME "Backport Archive Uploader")
 target_link_libraries(BackportUploader PRIVATE uploadercore Qt6::Widgets)
@@ -35,3 +36,9 @@ enable_testing()
 add_executable(tst_uploader tests/tst_uploader.cpp)
 target_link_libraries(tst_uploader PRIVATE uploadercore Qt6::Test)
 add_test(NAME tst_uploader COMMAND tst_uploader)
+# The links window, clicked through against the real tools/ps4_entry.py on a throwaway list (needs Python).
+add_executable(tst_links tests/tst_links.cpp src/LinksDialog.h src/LinksDialog.cpp)
+target_compile_definitions(tst_links PRIVATE TOOLS_DIR="${CMAKE_SOURCE_DIR}/../tools")
+target_link_libraries(tst_links PRIVATE uploadercore Qt6::Widgets Qt6::Test)
+qt_import_plugins(tst_links INCLUDE Qt6::QOffscreenIntegrationPlugin)  # no windows on the screen
+add_test(NAME tst_links COMMAND tst_links)

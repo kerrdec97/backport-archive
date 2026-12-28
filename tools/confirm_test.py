@@ -6,7 +6,8 @@ The ZIP moves from TESTING to the main backports folder under the normal name, i
 entry moves from the game's test builds to its builds (link, checksum and PSSR mark
 kept), and the report is written to private/compat.json. A build that already has
 that name is replaced: its file goes to backports/_superseded, nothing is deleted.
-A PS4 entry made by ps4_entry.py can be confirmed before its ZIP or link is there.
+A PS4 entry made by ps4_entry.py can be confirmed before its ZIP or link is there; a link added with its
+own name ("Backport 2") keeps that name, and --file takes the name too.
 Afterwards run linkvault_sync.py, build_site.py and publish_site.py.
 """
 import argparse
@@ -15,7 +16,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from archive_common import (PRIVATE, ListLock, fail, is_ps4, load_config, load_games, load_json, parse_name,
+from archive_common import (PRIVATE, ListLock, all_items, fail, is_ps4, load_config, load_games, load_json, parse_name,
                             save_games, save_json)
 from scan_backports import TIER_ORDER, side_notes
 from upload_viking import API, post_form
@@ -33,21 +34,29 @@ def main():
     with ListLock():
         data = load_games()
         game = next((g for g in data["games"] if g["id"] == a.id.upper()), None) or fail(f"{a.id} is not in the list")
-        hits = [t for t in game["tests"] if a.file.lower() in t["file"].lower()]
+        hits = ([t for t in game["tests"] if is_ps4(a.id) and a.file and a.file.lower() == t.get("label", "").lower()]
+                or [t for t in game["tests"] if not (a.file and t.get("named")) and a.file.lower() in t["file"].lower()])
         if len(hits) != 1:
-            fail(f"{len(hits)} test builds match; name one with --file: {[t['file'] for t in game['tests']]}")
+            fail(f"{len(hits)} test builds match; name one with --file: "
+                 f"{[t['label'] if t.get('named') else t['file'] for t in game['tests']]}")
         item = hits[0]
-        name = re.sub(r"backport files.*\.zip$", "backport files.zip", item["file"], flags=re.IGNORECASE)
-        info = parse_name(name) or fail(f"cannot make a library name from {item['file']}")
+        # A PS4 link with a typed name: the file is the owner's own, so nothing is renamed or moved.
+        named = bool(item.get("named"))
+        name = item["file"] if named else re.sub(r"backport files.*\.zip$", "backport files.zip", item["file"], flags=re.IGNORECASE)
+        clash = next((x for x in all_items(game) if x is not item and x.get("named") and x["file"].lower() == name.lower()), None)
+        if clash:
+            fail(f'the link "{clash["label"]}" already uses the file name {name}. Give this test a name of its own first: '
+                 f'ps4_entry.py rename {game["id"]} "{item.get("label", "")}" "<name>"')
+        info = {"tier": item["target"]} if named else parse_name(name) or fail(f"cannot make a library name from {item['file']}")
         ps4 = is_ps4(a.id)
         src = Path(item.get("local_path") or cfg["ps4_test_dirs"][0], "" if item.get("local_path") else item["file"])
-        has_file = src.is_file()
+        has_file = src.is_file() and not named
         main_dir = Path(cfg["ps4_dirs" if ps4 else "backport_dirs"][0])
         dst = main_dir / name
         if not ps4 and not (has_file and item.get("viking")):
             fail(f"the test build's file or link is missing: {src}")
         old = next((b for b in game["builds"] if b["file"] == name), None)
-        if dst.exists() != bool(old and (not ps4 or old.get("local_path"))):
+        if not named and dst.exists() != bool(old and (not ps4 or old.get("local_path"))):
             fail(f"the list and the folder disagree about {dst}")
         if name != item["file"] and item.get("viking"):  # same upload, normal name, so its link stays valid
             r = post_form(f"{API}/rename-file", {"hash": item["viking"].rsplit("/", 1)[1],
@@ -89,7 +98,7 @@ def main():
             done.mkdir(exist_ok=True)
             shutil.move(n, done / n.name)
         game["tests"].remove(item)
-        new = {k: v for k, v in item.items() if k not in ("label", "target", "notes", "status", "needs")}
+        new = {k: v for k, v in item.items() if k not in ("target", "notes", "status", "needs") + (() if named else ("label",))}
         new |= {"file": name, "tier": info["tier"]} | ({"local_path": str(dst)} if has_file else {})
         if old:
             new["viking_old"] = old.get("viking", "")

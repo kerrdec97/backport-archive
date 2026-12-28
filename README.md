@@ -32,7 +32,7 @@ without the password a visitor only sees the lock screen. The cover images in
 
 ## The uploader app (Windows)
 
-`uploader\dist\Backport Archive Uploader 1.0.exe` does everything below with one button:
+`uploader\dist\Backport Archive Uploader 1.1.exe` does everything below with one button:
 
 1. Drop new backport ZIPs, DLC folders or test builds on the window (or onto the EXE), or use the
    Add buttons. They are copied into your backports / WORKING DLC / TESTING folders.
@@ -40,6 +40,11 @@ without the password a visitor only sees the lock screen. The cover images in
 3. Press **Upload & publish**: find new files, covers, game details, upload to VikingFile,
    LinkVault vaults, build the site, publish to GitHub (and wait until the site shows it).
    **Stop** is safe: the next run carries on where it stopped.
+
+**PS4 links:** on **Library**, pick a PS4 game (tick **PS4 only** to see just those) and press **Add or edit
+links**. Type any name, then paste a VikingFile link, choose a file, or drop files on the window; add as many
+as you like, and press **Upload & publish** when done. Each link gets its own LinkVault page. Full base game
+and update packages are refused, because everyone with the site password could download them.
 
 **Library** shows every game with its LinkVault links (open or copy). **Settings** holds the
 folders, Python, and the site password / VikingFile hash / LinkVault key (saved only in
@@ -53,7 +58,7 @@ python tools/scan_backports.py      # find new ZIPs and DLC folders
 python tools/fetch_covers.py        # covers for new games
 python tools/fetch_details.py       # trailer, ratings, time to beat for new games
 python tools/upload_viking.py       # upload new files to VikingFile
-python tools/linkvault_sync.py      # one LinkVault vault per game + copy to your hosts
+python tools/linkvault_sync.py      # one LinkVault vault per PS5 game or PS4 link + copy to your hosts
 python tools/build_site.py          # re-encrypt the list for the site
 git add -A && git commit -m "Add new backports" && git push
 ```
@@ -82,11 +87,9 @@ Names the scanner understands:
   --console PS4 --date YYYY-MM-DD`, which moves it to `PS4`. A later test of the same game needs its own name (`... backport files V2.zip`);
   confirming it takes the `V2` off again. A text file whose name starts with the ZIP's name is
   its note. Confirming a test archives that note, because it was about testing.
-  To list a game before its ZIP is ready, run `ps4_entry.py add "<param.sfo>"`; when the ZIP is uploaded, run
-  `ps4_entry.py link CUSA26605 <VikingFile link>`.
-  As with PS5, the archive holds the backport files only, never the base game or the official update.
-  The uploader app cannot take PS4 files yet: copy the ZIP and its note into the folder by hand, let the app look
-  for new files so that the ZIP is in its list, and only then press Upload & publish.
+  To list a game before anything is ready, run `ps4_entry.py add "<param.sfo>"`. Then add links to that listing
+  in the uploader app (see **PS4 links** above) or with `ps4_entry.py link CUSA26605 "Backport 1" <link or file>`.
+  When one is confirmed, run `confirm_test.py CUSA26605 --file "Backport 1" ...`; it keeps its name.
 
 ## Game details
 

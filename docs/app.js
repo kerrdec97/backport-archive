@@ -174,11 +174,22 @@
   const testBadge = (x) => `<span class="badge hot">${/pro/i.test(x.target) ? "PS5 PRO TEST" : "NEEDS TESTING"}</span>${x.pssr === "yes" ? pssrBadge("USES PSSR") : ""}`;
   const testActions = ({ g, x, i }) => `${linked(x) ? `<a class="btn btn-hot btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}Download</a>` : `<span class="not-up">Link coming soon</span>`}
     <button class="btn btn-sm" data-test-result="${esc(g.id)}:${i}">Send test result</button>`;
+  // PS4 links carry the name typed in the uploader app ("Backport 1", "DLC test"); "" = no such name.
+  const linkName = (g, x) => (g.ps4 && x.label) || "";
+  const ps4Card = (g) => `<article class="panel item-card test-card ps4-card">
+        <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
+        <div class="item-body">
+          <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
+          <div class="item-sub"><span class="mono">${esc(g.id)}</span>${g._version ? `<span>Version ${esc(g._version)}</span>` : ""}</div>
+          <div class="ps4-links">${g.tests.map((x, i) => `<div class="ps4-link"><div><b>${esc(linkName(g, x) || (linked(x) ? x.file : x.target || "Backport"))}</b>
+            <div class="item-sub">${linkName(g, x) && x.target ? `<span>For ${esc(x.target)}</span>` : ""}${x.size ? `<span>${size(x.size)}</span>` : ""}${x.added ? `<span>Added ${esc(x.added)}</span>` : ""}${linked(x) && x.status && x.status !== "Needs testers" ? `<span>${esc(x.status)}</span>` : ""}</div>
+            ${x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}</div>
+            <div class="ps4-link-act">${testActions({ g, x, i })}</div></div>`).join("")}</div></div></article>`;
   const testCard = (r) => { const { g, x } = r; return `<article class="panel item-card test-card" data-pssr="${esc(x.pssr || "")}" data-find="${esc((g.title + " " + (x.pid || g.id)).toLowerCase())}">
         <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
         <div class="item-body"><div class="hero-badges">${testBadge(x)}<span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
           <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
-          <div class="item-sub"><span class="mono">${esc(x.pid || g.id)}</span>${x.target ? `<span>For ${esc(x.target)}</span>` : ""}${x.version ? `<span>Version ${esc(x.version)}</span>` : ""}${g.ps4 && x.label && x.label !== "backport files" ? `<span>${esc(x.label)}</span>` : ""}${x.size ? `<span>${size(x.size)}</span>` : ""}${x.added ? `<span>Added ${esc(x.added)}</span>` : ""}</div>
+          <div class="item-sub"><span class="mono">${esc(x.pid || g.id)}</span>${x.target ? `<span>For ${esc(x.target)}</span>` : ""}${x.version ? `<span>Version ${esc(x.version)}</span>` : ""}${x.size ? `<span>${size(x.size)}</span>` : ""}${x.added ? `<span>Added ${esc(x.added)}</span>` : ""}</div>
           ${x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : `<div class="item-sub"><span>${esc(x.file)}</span></div>`}</div>
         <div class="item-actions">${testActions(r)}</div></article>`; };
 
@@ -198,7 +209,7 @@
     $("#nc-tools").textContent = state.projects.length || "";
     // A browser can still hold the page from before the PS4 links were added.
     if ($("#nc-ps4") && $("#nc-ps4-tests")) {
-      const ps4Tests = testRows(state.ps4).length;
+      const ps4Tests = state.ps4.filter((x) => x.tests.length).length;
       $("#nc-ps4").textContent = state.ps4.filter((x) => x.builds.length).length || "";
       $("#nc-ps4-tests").textContent = ps4Tests || "";
       $("#nc-ps4-tests").classList.toggle("hot", ps4Tests > 0);
@@ -484,8 +495,8 @@
     ].filter(Boolean).join("");
     const actions = [linked(x) ? `<a class="btn btn-primary btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer" title="Opens the LinkVault page: pick VikingFile or another host there">${icon("download")}LinkVault</a>` : `<span class="not-up">Link coming soon</span>`];
     if (kind === "test") actions.push(`<button class="btn btn-sm" data-result="${i}">Send test result</button>`);
-    return `<div class="dl-row"><div style="min-width:0"><div class="dl-file">${esc(x.file)}</div>
-      <div class="dl-meta">${meta}</div>${(kind === "test" || kind === "fix" || g.ps4) && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
+    return `<div class="dl-row"><div style="min-width:0"><div class="dl-file">${esc(linkName(g, x) || x.file)}</div>
+      <div class="dl-meta">${meta}${linkName(g, x) ? `<span>${esc(x.file)}</span>` : ""}</div>${(kind === "test" || kind === "fix" || g.ps4) && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
       ${kind !== "test" && (x.tested || []).length ? `<div class="dl-meta">Tested: ${testedText(x)}</div>` : ""}</div>
       <div class="dl-actions">${actions.join("")}</div></div>`;
   }
@@ -605,7 +616,7 @@
             ${g.dlc.map((x) => downloadRow(x, g, "dlc")).join("")}</div>
           </section>` : ""}
 
-          ${g.tests.length ? `<section class="g-section" id="testing"><h2>Test builds <span class="count">${plural(g.tests.length, "build")}</span></h2>
+          ${g.tests.length ? `<section class="g-section" id="testing"><h2>${g.ps4 ? "PS4 tests" : "Test builds"} <span class="count">${plural(g.tests.length, g.ps4 ? "link" : "build")}</span></h2>
             <p class="notice hot" style="margin-bottom:12px">${icon("flask")}<span><b>Testers wanted: not confirmed yet.</b> Try it and press <b>Send test result</b> with whether it worked, your console and firmware. Your result decides whether this fix is ready.</span></p>
             <div class="dl-group">${g.tests.map((x, i) => `<div class="dl-head" style="border-top:${i ? "1px solid var(--line)" : "0"}">
               ${testBadge(x)}
@@ -626,7 +637,7 @@
         </aside>
       </div>
 
-      ${related.length ? `<section class="section">${sectionHead("More like this")}<div class="row">${related.map((x) => cardHTML(x)).join("")}</div></section>` : ""}`;
+      ${related.length ? `<section class="section">${sectionHead("More like this")}<div class="row${g.ps4 ? " few" : ""}">${related.map((x) => cardHTML(x)).join("")}</div></section>` : ""}`;
     state.shots = shots;
     state.page = g;
   };
@@ -700,15 +711,15 @@
   VIEWS.ps4 = () => {
     setTitle("PS4 backports");
     const list = state.ps4.filter((g) => g.builds.length).sort((a, b) => a.title.localeCompare(b.title));
-    const tests = testRows(state.ps4).length;
+    const tests = state.ps4.filter((g) => g.tests.length).length;
     $("#view").innerHTML = `<div class="page-head"><div><h1>PS4 backports</h1>
         <p class="page-sub">PS4 games made to run on older PS4 firmware, and meant to work on PS5 too.</p></div>${ps4Request}</div>
       ${list.length ? `<div class="grid">${list.map((g) => cardHTML(g)).join("")}</div>`
-        : emptyHTML("library", "No confirmed PS4 backports yet", tests ? `${plural(tests, "build")} ${tests === 1 ? "is" : "are"} waiting for a console test. <a href="#/ps4-tests">See the PS4 tests</a>.` : "They show up here once a tester confirms one works.")}`;
+        : emptyHTML("library", "No confirmed PS4 backports yet", tests ? `${plural(tests, "game")} ${tests === 1 ? "is" : "are"} waiting for a console test. <a href="#/ps4-tests">See the PS4 tests</a>.` : "They show up here once a tester confirms one works.")}`;
   };
   VIEWS["ps4-tests"] = () => {
     setTitle("PS4 tests");
-    const rows = testRows(state.ps4);
+    const list = state.ps4.filter((g) => g.tests.length).sort((a, b) => b._newest.localeCompare(a._newest) || a.title.localeCompare(b.title));
     const step = (n, title, text) => `<div class="test-step"><span class="howto-n hot">${n}</span><div><b>${title}</b><span>${text}</span></div></div>`;
     $("#view").innerHTML = `
       <section class="test-hero">
@@ -716,11 +727,11 @@
           <p class="page-sub">These PS4 backports still need a result from a console. One from a PS4 on older firmware helps most; a PS5 that can run PS4 packages helps too. Nothing here is marked as working until someone confirms it.</p></div>
         <div class="test-steps">
           ${step(1, "Pick a game", "Choose one you own, in the version the entry shows.")}
-          ${step(2, "Add the backport", "Download it and follow the note inside to add it to your copy.")}
-          ${step(3, "Send your result", "Press <b>Send test result</b>: worked or not, your console and firmware, and the error code if there was one.")}
+          ${step(2, "Pick a link", "Its name says what it is. Download it and add it to your copy of the game.")}
+          ${step(3, "Send your result", "Press <b>Send test result</b> next to that link: worked or not, your console and firmware, and the error code if there was one.")}
         </div>
       </section>
-      ${rows.length ? `<div class="stack">${rows.map(testCard).join("")}</div>` : emptyHTML("flask", "No PS4 tests right now", "New PS4 backports that need a tester show up here.")}`;
+      ${list.length ? `<div class="stack">${list.map(ps4Card).join("")}</div>` : emptyHTML("flask", "No PS4 tests right now", "New PS4 backports that need a tester show up here.")}`;
   };
 
   // ---------- tools ----------
@@ -1155,7 +1166,7 @@
           `<input type="radio" name="${name}" id="f-${name}-${i}" value="${esc(o)}" ${r && !i ? "required" : ""}><label for="f-${name}-${i}">${esc(o)}</label>`).join("")}</span>`;
         return `<div class="field ${cls || ""}"><span>${esc(label)}${req ? " *" : ""}</span>${input}</div>`;
       } else if (kind === "builds") {
-        const files = g ? g._items.map((x) => x.file) : [];
+        const files = g ? g._items.map((x) => (linkName(g, x) ? `${linkName(g, x)} (${x.file})` : x.file)) : [];
         input = files.length ? `<select name="${name}"><option value="">Not sure</option>${files.map((o) => `<option>${esc(o)}</option>`).join("")}</select>` : `<input name="${name}" type="text">`;
       } else input = `<input name="${name}" type="text" ${r} placeholder="${esc(hints[name] || "")}">`;
       return `<label class="${cls || ""}">${esc(label)}${req ? " *" : ""}${input}</label>`;

@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "LinksDialog.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -180,7 +181,8 @@ QWidget* MainWindow::buildUploadPage()
     auto* dt = new QVBoxLayout;
     dt->setSpacing(3);
     dt->addWidget(label("Drop new backports, DLC folders or test builds here", "dropTitle"));
-    auto* hint = label("They are copied into your archive folders. The name must include the title ID (PPSA12345).", "hint");
+    auto* hint = label("PS5 files are copied into your archive folders; the name must include the title ID (PPSA12345). "
+                       "For a PS4 game, open it on the Library page and drop files there.", "hint");
     hint->setWordWrap(true);
     dt->addWidget(hint);
     dl->addLayout(dt, 1);
@@ -322,10 +324,13 @@ QWidget* MainWindow::buildLibraryPage()
     left->setSpacing(10);
     auto* top = new QHBoxLayout;
     m_search = new QLineEdit;
-    m_search->setPlaceholderText("Search title or PPSA ID...");
+    m_search->setPlaceholderText("Search title or ID (PPSA, CUSA)...");
     m_search->setClearButtonEnabled(true);
     connect(m_search, &QLineEdit::textChanged, this, [this] { fillLibrary(); });
     top->addWidget(m_search, 1);
+    m_ps4Only = new QCheckBox("PS4 only");
+    connect(m_ps4Only, &QCheckBox::toggled, this, [this] { fillLibrary(); });
+    top->addWidget(m_ps4Only);
     m_libCount = label("", "muted");
     top->addWidget(m_libCount);
     left->addLayout(top);
@@ -368,6 +373,10 @@ QWidget* MainWindow::buildLibraryPage()
         if (!m_status.siteUrl.isEmpty() && !m_shownGame.isEmpty())
             QDesktopServices::openUrl(QUrl(m_status.siteUrl + "#" + m_shownGame));
     });
+    m_dLinks = button("Add or edit links...", "primary");
+    m_dLinks->hide();
+    connect(m_dLinks, &QPushButton::clicked, this, [this] { editLinks(); });
+    d->addWidget(m_dLinks, 0, Qt::AlignLeft);
     d->addWidget(m_dSite, 0, Qt::AlignLeft);
     m_dFiles = new QLabel;
     m_dFiles->setWordWrap(true);
@@ -486,8 +495,12 @@ void MainWindow::showPage(int i)
 
 QString MainWindow::archiveDir() const
 {
+    // A saved folder that is gone (the project moved to another drive) falls back to the usual places.
     const QString d = m_settings.value("archiveDir").toString();
-    return d.isEmpty() ? ArchiveConfig::defaultArchiveDir() : d;
+    if (ArchiveConfig::isArchiveDir(d))
+        return d;
+    const QString usual = ArchiveConfig::defaultArchiveDir();
+    return usual.isEmpty() ? d : usual;
 }
 
 QString MainWindow::python() const
@@ -655,7 +668,7 @@ void MainWindow::fillPending()
             it->setText(0, name + "\n" + i.file);
             it->setToolTip(0, i.localPath.isEmpty() ? i.file : QDir::toNativeSeparators(i.localPath));
             it->setIcon(0, QIcon(thumb(g.thumb, 46)));
-            it->setText(1, kindText(i.kind, i.tier));
+            it->setText(1, g.ps4() && i.kind == "test" ? QStringLiteral("PS4 link") : kindText(i.kind, i.tier));
             it->setText(2, humanSize(i.size));
             it->setData(0, Qt::UserRole, i.file);
             QString st = stateText(i.state);
@@ -709,6 +722,8 @@ void MainWindow::fillLibrary()
     m_grid->clear();
     int n = 0;
     for (const ArchiveGame& g : m_status.games) {
+        if (m_ps4Only->isChecked() && !g.ps4())
+            continue;
         if (!q.isEmpty() && !g.title.contains(q, Qt::CaseInsensitive) && !g.id.contains(q, Qt::CaseInsensitive))
             continue;
         auto* it = new QListWidgetItem(QIcon(thumb(g.thumb, 128)), g.title);
@@ -742,11 +757,18 @@ void MainWindow::showGame(const QString& id)
         meta << "shown with " + g->group + " on the site";
     m_dMeta->setText(meta.join(" · "));
     m_dSite->setVisible(!m_status.siteUrl.isEmpty());
+    m_dLinks->setVisible(g->ps4());
     QString html;
     for (const ArchiveItem& i : g->items) {
         QString head = kindText(i.kind, i.tier);
-        if (i.kind == "test" && !i.label.isEmpty())
+        if (g->ps4() && !i.label.isEmpty())
+            head = i.kind == "test" ? i.label : i.label + " · " + head;
+        else if (i.kind == "test" && !i.label.isEmpty())
             head += " · " + i.label;
+        if (i.state == "listing") {
+            html += QStringLiteral("<div style='color:#9a94b8'>No link yet. Press Add or edit links to add the first one.</div>");
+            continue;
+        }
         const QString col = i.state == "published" ? "#78f5d0" : i.state == "missing" ? "#ff8fbf" : "#ffc857";
         html += QStringLiteral("<div style='margin-bottom:14px'><b>%1</b> &nbsp;<span style='color:%2'>%3</span><br>"
                                "<span style='color:#9a94b8'>%4 · %5%6</span><br><span style='color:#6f6a8a; font-size:8.5pt'>%7</span><br>")
@@ -761,6 +783,33 @@ void MainWindow::showGame(const QString& id)
         html += links.join(" &nbsp;·&nbsp; ") + "</div>";
     }
     m_dFiles->setText(html);
+}
+
+bool MainWindow::ps4GameOpen() const
+{
+    const ArchiveGame* g = game(m_shownGame);
+    return m_pages->currentIndex() == 1 && g && g->ps4();
+}
+
+void MainWindow::editLinks(const QStringList& dropped)
+{
+    const ArchiveGame* g = game(m_shownGame);
+    if (!g || !g->ps4())
+        return;
+    if (m_busy) {
+        QMessageBox::information(this, "Busy", "Wait until the current job is finished, then edit the links.");
+        return;
+    }
+    LinksDialog dlg(*g, python(), script("ps4_entry.py"), this);
+    if (!dropped.isEmpty())
+        QTimer::singleShot(0, &dlg, [&dlg, dropped] { dlg.addDropped(dropped); });
+    dlg.exec();
+    if (!dlg.changed() && !dlg.stopped())
+        return;
+    showPage(0);
+    m_stepLabel->setText(dlg.stopped() ? "Stopped. The last change may not be saved: check the game's links on the Library page."
+                                       : "Links saved. Press Upload & publish to put them on the site.");
+    loadStatus(true);
 }
 
 void MainWindow::saveShots(const QString& dir)
@@ -778,7 +827,21 @@ void MainWindow::saveShots(const QString& dir)
             showPage(1);
             if (m_grid->count() > 3)
                 m_grid->setCurrentRow(3);
-            QTimer::singleShot(600, this, [this, dir] {
+            // UPLOADER_SHOTS_GAME=CUSA12345: show that game and its links window too.
+            const QString id = qEnvironmentVariable("UPLOADER_SHOTS_GAME");
+            LinksDialog* dlg = nullptr;
+            if (const ArchiveGame* g = game(id)) {
+                m_ps4Only->setChecked(g->ps4());
+                showGame(id);
+                fillLibrary();
+                dlg = new LinksDialog(*g, python(), script("ps4_entry.py"), this);
+                dlg->show();
+            }
+            QTimer::singleShot(dlg ? 2500 : 600, this, [this, dir, dlg] {
+                if (dlg) {
+                    dlg->grab().save(QDir(dir).filePath("2b-links.png"));
+                    dlg->hide();
+                }
                 grab().save(QDir(dir).filePath("2-library.png"));
                 showPage(2);
                 QTimer::singleShot(300, this, [this, dir] {
@@ -850,10 +913,16 @@ void MainWindow::addPaths(const QStringList& paths, DropKind forced)
     }
     QList<QPair<QString, QString>> jobs;  // source, destination folder
     QStringList skipped;
+    QMap<QString, QStringList> ps4;  // files for the links window of these PS4 games
     for (const QString& p : paths) {
         const QString name = QFileInfo(p).fileName();
         if (!hasTitleId(p)) {
-            skipped << name + " (no PPSA title ID in the name)";
+            const QString cusa = ps4Id(p);
+            if (!cusa.isEmpty() && game(cusa))
+                ps4[cusa] << QDir::toNativeSeparators(p);
+            else
+                skipped << name + (cusa.isEmpty() ? " (no PPSA or CUSA title ID in the name; for a PS4 file, open its game on the Library page and drop it there)"
+                                                  : " (" + cusa + " has no listing yet)");
             continue;
         }
         DropKind k = forced != DropKind::Unknown ? forced : guessKind(p);
@@ -886,6 +955,12 @@ void MainWindow::addPaths(const QStringList& paths, DropKind forced)
     }
     if (!skipped.isEmpty())
         QMessageBox::warning(this, "Some files were not added", skipped.join("\n"));
+    for (auto it = ps4.cbegin(); it != ps4.cend(); ++it) {
+        showGame(it.key());
+        editLinks(it.value());
+        while (m_statusProc)  // the list is read again before the next game or the copying below
+            QApplication::processEvents(QEventLoop::WaitForMoreEvents);
+    }
     if (jobs.isEmpty())
         return;
 
@@ -918,7 +993,8 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* e)
         e->acceptProposedAction();
         m_drop->setProperty("hot", true);
         repolish(m_drop);
-        showPage(0);
+        if (!ps4GameOpen())
+            showPage(0);
     }
 }
 
@@ -938,7 +1014,19 @@ void MainWindow::dropEvent(QDropEvent* e)
             paths << u.toLocalFile();
     e->acceptProposedAction();
     if (!paths.isEmpty())
-        QTimer::singleShot(0, this, [this, paths] { addPaths(paths); });
+        QTimer::singleShot(0, this, [this, paths] {
+            QStringList mine, others;
+            for (const QString& p : paths)
+                (ps4GameOpen() && belongsTo(p, m_shownGame) ? mine : others) << p;
+            if (!mine.isEmpty())
+                editLinks(mine);
+            while (m_statusProc && !others.isEmpty())  // the list is read again first
+                QApplication::processEvents(QEventLoop::WaitForMoreEvents);
+            if (!others.isEmpty()) {
+                showPage(0);
+                addPaths(others);
+            }
+        });
 }
 
 // ---------------------------------------------------------------- the big button
