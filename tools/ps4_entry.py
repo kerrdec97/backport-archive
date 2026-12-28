@@ -19,7 +19,6 @@ add     puts the game in the list with its name and versions; nothing is ticked 
 tick    shows rows on the site, or with --off hides them. A hidden link is kept. A ticked row without a link says
         "Link coming soon"; Base and Update show their version and never have a download.
 link    attaches a VikingFile link, or a file on this PC, which upload_viking.py uploads, and ticks its row.
-        Full base game and update packages are refused: everyone with the site password could download them.
         --fw and --console: what it was tested on and works. Without them the site says "Released", not "Confirmed".
         --replace: the row's present link makes way.
 move    puts a row under "PS4", or back under "PS4 backport tests" (its "works" reports go then).
@@ -32,12 +31,9 @@ build_site.py and publish_site.py (the app's Upload & publish does all of these)
 import argparse
 import json
 import re
-import shutil
 import struct
 import sys
-import tempfile
 import time
-import zipfile
 from pathlib import Path
 
 from archive_common import (PRIVATE, PS4_PARTS, PS4_ROWS, PS4_TABS, ListLock, all_items, fail, game_index, human_size,
@@ -162,68 +158,6 @@ def add(a):
         show(game)
 
 
-def package_kind(f) -> str | None:
-    """None = not a package; else its category (gd base game, gp update, ac DLC), or "?" when unreadable."""
-    head = f.read(0x20)
-    if head[:4] == b"\x7fFIH":  # a PS5 package
-        return "ps5"
-    if head[:4] != b"\x7fCNT":
-        return None
-    count, table = struct.unpack_from(">I", head, 0x10)[0], struct.unpack_from(">I", head, 0x18)[0]
-    f.seek(table)
-    rows = f.read(32 * min(count, 4096))
-    for i in range(len(rows) // 32):
-        kind, _, _, _, offset, size = struct.unpack_from(">6I", rows, i * 32)
-        if kind == 0x1000:
-            f.seek(offset)
-            sfo = f.read(size)
-            return (read_sfo(sfo).get("CATEGORY", "") if sfo[:4] == b"\0PSF" else "") or "?"
-    return "?"
-
-
-def is_dlc_name(name: str) -> bool:
-    std = re.search(r"-A(\d{4})-V\d{4}", name, re.IGNORECASE)  # A0000 = DLC, A0100 and up = game or update
-    if std:
-        return std.group(1) == "0000"
-    return "dlc" in name.lower() and not re.search(r"(full|base)[ _.-]*game", name, re.IGNORECASE)
-
-
-def refuse_full_game(name: str, path: Path | None = None):
-    """Base game and update packages never go on the site; DLC packages and everything else may.
-    Looks at what a file is, also inside a ZIP; a link (and a RAR) can only be judged by its name."""
-    def check(shown: str, kind: str | None):
-        base = re.split(r"[\\/]", shown)[-1]
-        if kind is None and not re.search(r"\.pkg(\.\d+)?$", base, re.IGNORECASE):
-            return
-        unknown = kind in (None, "?")
-        if is_dlc_name(base) if unknown else kind.startswith("ac"):
-            return
-        fail(f"{shown}: Full base game and update packages can't go on the site: everyone with the site password "
-             "could download them. Send those to your tester directly."
-             + (' If this is a DLC package, put "DLC" in its file name.' if unknown else ""))
-    if not path:
-        return check(name, None)
-    with open(path, "rb") as f:
-        check(name, package_kind(f))
-    def look_inside(shown: str, archive, depth: int):
-        with zipfile.ZipFile(archive) as z:
-            for n in z.infolist():
-                inner = f"{shown}, {n.filename}"
-                try:
-                    with z.open(n) as f:
-                        check(inner, package_kind(f))
-                    if depth and n.filename.lower().endswith(".zip"):
-                        with z.open(n) as f, tempfile.TemporaryFile() as tmp:
-                            shutil.copyfileobj(f, tmp, 1 << 20)
-                            if zipfile.is_zipfile(tmp):
-                                look_inside(inner, tmp, depth - 1)
-                except (RuntimeError, NotImplementedError, zipfile.BadZipFile):  # protected or damaged
-                    check(inner, None)
-
-    if zipfile.is_zipfile(path):
-        look_inside(name, path, 3)
-
-
 def find_game(data, gid):
     if not is_ps4(gid):
         fail(f"{gid} is not a PS4 title ID (CUSA...)")
@@ -252,8 +186,7 @@ def clean_name(name):
     if not name or len(name) > 60 or re.search("[<>]", name):
         fail("type a name of 1 to 60 characters, without < or >")
     if name.lower() in ("base", "update"):
-        fail(f"{name.capitalize()} shows the version only. Full base game and update packages can't go on the site: everyone "
-             "with the site password could download them. Send those to your tester directly")
+        fail(f"{name.capitalize()} shows the version only. Choose another row name for the download.")
     return next((r for r in PS4_ROWS if r.lower() == name.lower()), name)
 
 
@@ -353,21 +286,16 @@ def link(a):
         if not r.get("exist"):
             fail(f"VikingFile does not have this file: {what}")
         path, file = None, r["name"]
-        refuse_full_game(file)
         new |= {"viking": f"https://vikingfile.com/f/{m.group(1)}", "size": int(r["size"]),
                 "uploaded": time.strftime("%Y-%m-%d %H:%M")}
     elif path and path.is_file():
         path = path.resolve()
         file = path.name
-        refuse_full_game(file, path)
         new |= {"local_path": str(path), "size": path.stat().st_size}  # upload_viking.py adds the checksum
     elif not path or re.match(r"(www\.)?[\w-]+(\.[\w-]+)+/", what):
         fail("only VikingFile links work here (https://vikingfile.com/f/...). For anything else, choose the file itself")
     else:
         fail(f"file not found: {what}")
-    ids = set(re.findall(r"(?:CUSA|PPSA)\d{5}", file.upper()))
-    if ids and gid not in ids:
-        fail(f"{file} is named for {', '.join(sorted(ids))}, not for this game ({gid})")
     with ListLock():
         data = load_games()
         game = find_game(data, gid)

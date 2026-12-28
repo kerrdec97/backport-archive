@@ -76,8 +76,6 @@ void TestUploader::ps4Links()
     QVERIFY(g.ps4());
     QCOMPARE(ps4Id("C:/x/PS4 5.05 cusa26605 y.zip"), g.id);
     QVERIFY(ps4Id("C:/CUSA26605/y.zip").isEmpty());
-    QVERIFY(belongsTo("C:/x/restore.zip", g.id) && belongsTo("C:/x/PS4 CUSA26605 y.zip", g.id));
-    QVERIFY(!belongsTo("C:/x/FW 4xx PPSA28502 y.zip", g.id) && !belongsTo("C:/x/CUSA11111 y.zip", g.id));
 }
 
 void TestUploader::statusRejectsJunk()
@@ -98,6 +96,7 @@ void TestUploader::guessesKinds()
     QDir().mkpath(testDir);
     QCOMPARE(guessKind(tmp.filePath("FW 4xx PPSA28502 Pure Pool Pro (01.011.000) backport files.zip")), DropKind::Backport);
     QCOMPARE(guessKind(tmp.filePath("PS5 PRO 9xx PPSA26344 Ghost (02.002.000) backport files.zip")), DropKind::Backport);
+    QCOMPARE(guessKind(tmp.filePath("FW 4xx PPSA28502 Pure Pool Pro (01.011.000) backport files.pkg")), DropKind::Backport);
     QCOMPARE(guessKind(tmp.filePath("PPSA34579 PSSR test V3.zip")), DropKind::Test);
     QCOMPARE(guessKind(tmp.filePath("PPSA34299_WWE2K26 DLC_UNLOCK_ALL.zip")), DropKind::Dlc);
     QCOMPARE(guessKind(dlcDir), DropKind::Dlc);

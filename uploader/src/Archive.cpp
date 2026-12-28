@@ -117,12 +117,6 @@ QString ps4Id(const QString& path)
     return re.match(QFileInfo(path).fileName()).captured(0).toUpper();
 }
 
-bool belongsTo(const QString& path, const QString& cusaId)
-{
-    const QString other = ps4Id(path);
-    return !hasTitleId(path) && (other.isEmpty() || other == cusaId);
-}
-
 bool parseLinks(const QByteArray& out, QList<GameRow>* rows, QString* message)
 {
     QStringList lines = QString::fromUtf8(out).split('\n', Qt::SkipEmptyParts);
@@ -170,10 +164,10 @@ DropKind guessKind(const QString& path)
         return DropKind::Test;
     if (fi.isDir())
         return dlcDirRe.match(name).hasMatch() ? DropKind::Dlc : DropKind::Unknown;
-    if (fi.suffix().compare(QLatin1String("zip"), Qt::CaseInsensitive) != 0)
-        return DropKind::Unknown;
     if (name.contains(QLatin1String("DLC"), Qt::CaseInsensitive))
         return DropKind::Dlc;
+    if (fi.suffix().compare("zip", Qt::CaseInsensitive) != 0 && !name.contains("backport files", Qt::CaseInsensitive))
+        return DropKind::Unknown;
     return backportRe.match(name).hasMatch() ? DropKind::Backport : DropKind::Unknown;
 }
 

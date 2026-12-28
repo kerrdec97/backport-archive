@@ -32,10 +32,13 @@ without the password a visitor only sees the lock screen. The cover images in
 
 ## The uploader app (Windows)
 
-`uploader\dist\Backport Archive Uploader 1.3.exe` does everything below with one button:
+`uploader\dist\Backport Archive Uploader 1.4.exe` does everything below with one button:
 
-1. Drop new backport ZIPs, DLC folders or test builds on the window (or onto the EXE), or use the
+1. Drop new backport files, DLC packs or test builds on the window (or onto the EXE), or use the
    Add buttons. They are copied into your backports / WORKING DLC / TESTING folders.
+   Non-ZIP files go in an `Uploader files` subfolder so loose notes stay out of the queue.
+   Automatic sorting uses the title ID in the filename. For a PS4 file with any name, drop it on
+   the selected game in Library. The selected game takes precedence over IDs in the filename.
 2. They show under **Waiting to go online**. Untick any you want to keep back.
 3. Press **Upload & publish**: find new files, covers, game details, upload to VikingFile,
    LinkVault vaults, build the site, publish to GitHub (and wait until the site shows it).
@@ -50,8 +53,8 @@ only when something is ticked there.
   file or drop one on the row, and press **Add**. A ticked row without a link says "Link coming soon" on the site.
 - Under **PS4**, give the console and firmware it works on, or leave the firmware empty and the site says "Released"
   instead of "Confirmed". **Move to PS4** does the same for a link that is already under the tests.
-- **Base** and **Update** show their version and a **Send test result** button. They have no download, and full base
-  game and update packages are refused, because everyone with the site password could download them.
+- **Base** and **Update** show their version and a **Send test result** button. To attach any file, use
+  a download row or type a new row name. Files are uploaded as supplied, without inspecting package or ZIP contents.
 - Unticking a row with a link hides it and keeps the link. Each link gets its own LinkVault page.
 
 Press **Upload & publish** when done.

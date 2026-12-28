@@ -59,9 +59,6 @@ bool hasTitleId(const QString& path);
 QString ps4Id(const QString& path);  // CUSA12345 in the name, or empty
 QString titleId(const QString& path);
 
-// A file dropped while this PS4 game is open belongs to it, unless its name has another game's ID.
-bool belongsTo(const QString& path, const QString& cusaId);
-
 // Copy a file or a whole folder into destDir. Returns the new path, or empty with *error set.
 // A file that is already inside destDir is left where it is.
 QString copyInto(const QString& src, const QString& destDir, QString* error);

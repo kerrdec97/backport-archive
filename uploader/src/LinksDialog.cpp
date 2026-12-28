@@ -27,8 +27,7 @@ namespace {
 constexpr int IndexRole = Qt::UserRole;
 const QStringList TabKeys = {"tests", "ps4"}, TabNames = {"PS4 backport tests", "PS4"};
 const QString UntestedHint = QStringLiteral("Leave the firmware empty if nobody has tested it. The site then says Released, not Confirmed.");
-const QString OriginalHint = QStringLiteral("shows its version and a Send test result button, without a download. Full base game and update packages "
-                                            "are not accepted, because everyone with the site password could download them.");
+const QString OriginalHint = QStringLiteral("shows its version and a Send test result button, without a download. Choose another row for the file.");
 
 QLabel* text(const QString& s, const char* name)
 {

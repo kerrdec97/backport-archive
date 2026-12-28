@@ -318,11 +318,16 @@ void TestLinks::refusals()
     QCOMPARE(name(d.get())->text(), QString("Gone"));  // what was typed stays
     add(d.get(), "Other host", "https://example.com/a.zip");
     QVERIFY2(note(d.get()).contains("VikingFile link"), qPrintable(note(d.get())));
-    add(d.get(), "Game", file("EP2236-CUSA26605_00-X-A0100-V0100.pkg", "one"));
-    QVERIFY2(note(d.get()).contains("Full base game"), qPrintable(note(d.get())));
     add(d.get(), "Base", file("a.zip", "one"));
     QVERIFY2(note(d.get()).contains("version only"), qPrintable(note(d.get())));
     QCOMPARE(tests().size(), 0);
+
+    const QString pkg = file("EP2236-CUSA11111_00-X-A0100-V0100.pkg", "one");
+    const qint64 size = (1LL << 32) + 123;
+    QVERIFY(QFile::resize(pkg, size));
+    add(d.get(), "Game", pkg);
+    QCOMPARE(tests().size(), 1);
+    QCOMPARE(tests()[0].toObject().value("size").toInteger(), size);
 
     // A full download has no separate update to tick.
     file("private/games.json", R"({"games": [{"id": "CUSA26605", "title": "The Pedestrian", "builds": [], "tests": [],

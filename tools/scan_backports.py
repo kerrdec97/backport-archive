@@ -91,6 +91,13 @@ def upsert(items, path: Path, extra: dict, stamp=None) -> str:
 
 def add_backport(data, idx, path: Path) -> str:
     info = parse_name(path.name)
+    if not info and path.parent.name == "Uploader files":
+        info = parse_name(path.stem + ".zip")
+        if not info:
+            parsed = parse_test_name(path.name, idx)
+            if parsed:
+                gid, title, version, _ = parsed
+                info = {"id": gid, "title": title, "version": version, "tier": test_target(path.name)}
     if not info:
         return "skip"
     if is_ps4(info["id"]):
@@ -328,7 +335,7 @@ def add_test_zip(data, idx, path: Path) -> str:
     gid, title, ver, label = info
     game = get_game(data, idx, gid, title)
     game.setdefault("tests", [])
-    side = [p for p in path.parent.glob(path.stem + "*.txt")]
+    side = [] if path.parent.name == "Uploader files" else list(path.parent.glob(path.stem + "*.txt"))
     old = next((d for d in game["tests"] if d["file"] == path.name), None)
     r = upsert(game["tests"], path, {"version": ver, "label": label, "target": test_target(path.name),
                                      "notes": side[0].read_text(encoding="utf-8", errors="replace").strip()[:1500] if side else ""})
@@ -365,6 +372,12 @@ def scan(cfg):
     if len(sys.argv) > 1:
         jobs = [(add_backport, Path(p)) for p in sys.argv[1:]]
     else:
+        # Only explicitly added files go here. Keep loose notes out of the upload queue.
+        for key, fn in (("backport_dirs", add_backport), ("dlc_dirs", add_dlc_zip), ("test_dirs", add_test_zip)):
+            for root in cfg.get(key, []):
+                picked = Path(root) / "Uploader files"
+                if picked.is_dir():
+                    jobs += [(fn, p) for p in sorted(picked.iterdir()) if p.is_file()]
         for d in map(Path, cfg["backport_dirs"]):
             if not d.is_dir():
                 print(f"Folder not found, skipped: {d}")
@@ -376,6 +389,8 @@ def scan(cfg):
                 print(f"DLC folder not found, skipped: {d}")
                 continue
             for p in sorted(d.iterdir()):
+                if p.name == "Uploader files":
+                    continue
                 if p.is_dir():
                     jobs.append((add_dlc_folder, p))
                 elif p.suffix.lower() == ".zip":
@@ -383,6 +398,8 @@ def scan(cfg):
         for d in map(Path, cfg.get("test_dirs", [])):
             d.mkdir(parents=True, exist_ok=True)
             for p in sorted(d.iterdir()):
+                if p.name == "Uploader files":
+                    continue
                 if p.is_dir():
                     jobs.append((add_test_folder, p))
                 elif p.suffix.lower() == ".zip":

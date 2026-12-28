@@ -901,8 +901,8 @@ void MainWindow::pickFiles(DropKind kind)
         if (!d.isEmpty())
             paths << d;
     } else {
-        paths = QFileDialog::getOpenFileNames(this, kind == DropKind::Test ? "Choose test build ZIPs" : "Choose backport ZIPs",
-                                              QString(), "ZIP files (*.zip)");
+        paths = QFileDialog::getOpenFileNames(this, kind == DropKind::Test ? "Choose test builds" : "Choose backports",
+                                              QString(), "All files (*)");
     }
     if (!paths.isEmpty())
         addPaths(paths, kind);
@@ -946,7 +946,7 @@ void MainWindow::addPaths(const QStringList& paths, DropKind forced)
             }
         }
         if (k == DropKind::Backport && QFileInfo(p).isDir()) {
-            skipped << name + " (a backport must be a ZIP file)";
+            skipped << name + " (choose a file for a backport)";
             continue;
         }
         const QString dest = firstDir(k);
@@ -954,7 +954,10 @@ void MainWindow::addPaths(const QStringList& paths, DropKind forced)
             skipped << name + " (no " + dropKindName(k) + " folder set in Settings)";
             continue;
         }
-        jobs.append({p, dest});
+        // Keep explicitly chosen files separate from notes and other files in watched folders.
+        const QFileInfo info(p);
+        const bool extra = info.isFile() && info.suffix().compare("zip", Qt::CaseInsensitive) != 0;
+        jobs.append({p, extra ? QDir(dest).filePath("Uploader files") : dest});
     }
     if (!skipped.isEmpty())
         QMessageBox::warning(this, "Some files were not added", skipped.join("\n"));
@@ -1018,16 +1021,11 @@ void MainWindow::dropEvent(QDropEvent* e)
     e->acceptProposedAction();
     if (!paths.isEmpty())
         QTimer::singleShot(0, this, [this, paths] {
-            QStringList mine, others;
-            for (const QString& p : paths)
-                (ps4GameOpen() && belongsTo(p, m_shownGame) ? mine : others) << p;
-            if (!mine.isEmpty())
-                editLinks(mine);
-            while (m_statusProc && !others.isEmpty())  // the list is read again first
-                QApplication::processEvents(QEventLoop::WaitForMoreEvents);
-            if (!others.isEmpty()) {
+            if (ps4GameOpen()) {
+                editLinks(paths);
+            } else {
                 showPage(0);
-                addPaths(others);
+                addPaths(paths);
             }
         });
 }

@@ -1,4 +1,4 @@
-"""Upload backport ZIPs that have no VikingFile link yet.
+"""Upload archive files that have no VikingFile link yet.
 
   python tools/upload_viking.py            upload everything still missing a link
   python tools/upload_viking.py --dry-run  only list what would be uploaded
@@ -35,11 +35,22 @@ def post_form(url: str, fields) -> dict:
         return json.loads(r.read())
 
 
-def put_part(url: str, chunk: bytes) -> str:
+def part_blocks(f, remaining):
+    while remaining:
+        block = f.read(min(remaining, 1024 * 1024))
+        if not block:
+            raise EOFError("file ended during upload")
+        remaining -= len(block)
+        yield block
+
+
+def put_part(url: str, f, length: int) -> str:
+    start = f.tell()
     for attempt in range(4):
         try:
-            req = urllib.request.Request(url, data=chunk, method="PUT",
-                                         headers={"User-Agent": UA, "Content-Length": str(len(chunk))})
+            f.seek(start)
+            req = urllib.request.Request(url, data=part_blocks(f, length), method="PUT",
+                                         headers={"User-Agent": UA, "Content-Length": str(length)})
             with urllib.request.urlopen(req, timeout=1800) as r:
                 etag = r.headers.get("ETag", "")
             if not etag:
@@ -55,13 +66,17 @@ def put_part(url: str, chunk: bytes) -> str:
 def upload(path: Path, user: str, folder: str, name: str) -> str:
     size = path.stat().st_size
     info = post_form(f"{API}/get-upload-url", {"size": size})
+    if "partSize" not in info or not info.get("urls"):
+        raise RuntimeError(f"VikingFile did not provide upload URLs: {info.get('message') or info.get('error') or 'unknown error'}")
     part_size = int(info["partSize"])
+    if part_size <= 0 or len(info["urls"]) != max(1, (size + part_size - 1) // part_size):
+        raise RuntimeError("VikingFile returned an invalid part count or size")
     parts = []
     with open(path, "rb") as f:
         for n, url in enumerate(info["urls"], 1):
-            chunk = f.read(part_size)
-            print(f"    part {n}/{len(info['urls'])} ({human_size(len(chunk))})")
-            parts.append((n, put_part(url, chunk)))
+            length = min(part_size, size - f.tell())
+            print(f"    part {n}/{len(info['urls'])} ({human_size(length)})")
+            parts.append((n, put_part(url, f, length)))
     fields = [("key", info["key"]), ("uploadId", info["uploadId"]),
               ("name", name), ("user", user)]
     if folder:
