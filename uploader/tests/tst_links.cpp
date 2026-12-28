@@ -12,6 +12,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -26,14 +27,20 @@ class TestLinks : public QObject {
 private slots:
     void initTestCase();
     void init();
+    void ticksRows();
+    void attachesToRow();
+    void keepsPickedRow();
     void addRenameRemove();
     void refusals();
+    void replacesLink();
     void notAddedYet();
     void dropsFiles();
     void linkForConfirmed();
     void addsToPs4();
     void movesBothWays();
+    void failedTick();
     void closesWhileWorking();
+    void closesAfterTick();
     void sameNameRows();
 
 private:
@@ -44,13 +51,17 @@ private:
             f.write(data);
         return f.fileName();
     }
-    QJsonObject savedGame() const
+    QJsonObject json(const QString& name) const
     {
-        QFile f(m_tmp->filePath("private/games.json"));
-        if (!f.open(QIODevice::ReadOnly))
-            return {};
-        return QJsonDocument::fromJson(f.readAll()).object().value("games").toArray().first().toObject();
+        QFile f(m_tmp->filePath("private/" + name));
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
     }
+    QJsonObject savedGame() const { return json("games.json").value("games").toArray().first().toObject(); }
+    QJsonArray tests() const { return savedGame().value("tests").toArray(); }
+    QJsonArray builds() const { return savedGame().value("builds").toArray(); }
+    QJsonArray reports(const QString& name) const { return json("compat.json").value(name).toArray(); }
+    QJsonArray shown(const char* tab) const { return savedGame().value("show").toObject().value(tab).toArray(); }
+    // Opened and read: the four fixed rows are there.
     std::unique_ptr<LinksDialog> open()
     {
         ArchiveGame g;
@@ -68,23 +79,48 @@ private:
         return nullptr;
     }
     static QString note(QDialog* d) { return d->findChild<QLabel*>("linkNote")->text(); }
-    static void add(QDialog* d, const QString& name, const QString& what)
+    static QLineEdit* name(QDialog* d) { return d->findChild<QLineEdit*>("linkName"); }
+    static QLineEdit* what(QDialog* d) { return d->findChild<QLineEdit*>("linkWhat"); }
+    static QTreeWidgetItem* row(QDialog* d, const QString& name)
     {
-        QTRY_VERIFY_WITH_TIMEOUT(btn(d, "Done")->isEnabled(), 20000);
-        d->findChild<QLineEdit*>("linkName")->setText(name);
-        d->findChild<QLineEdit*>("linkWhat")->setText(what);
+        const auto hits = d->findChild<QTreeWidget*>()->findItems(name, Qt::MatchExactly);
+        return hits.isEmpty() ? nullptr : hits.first();
+    }
+    static QStringList ticks(QDialog* d)
+    {
+        QStringList out;
+        auto* list = d->findChild<QTreeWidget*>();
+        for (int i = 0; i < list->topLevelItemCount(); ++i)
+            if (list->topLevelItem(i)->checkState(0) == Qt::Checked)
+                out << list->topLevelItem(i)->text(0);
+        return out;
+    }
+    // Rename... is only usable when nothing runs; Done also during a tick.
+    static bool idle(QDialog* d) { return d->findChild<QProcess*>() == nullptr && btn(d, "Done")->isEnabled(); }
+    static void add(QDialog* d, const QString& n, const QString& w)
+    {
+        QTRY_VERIFY_WITH_TIMEOUT(idle(d), 20000);
+        name(d)->setText(n);
+        what(d)->setText(w);
         QVERIFY(btn(d, "Add")->isEnabled());
         QTest::mouseClick(btn(d, "Add"), Qt::LeftButton);
-        QTRY_VERIFY_WITH_TIMEOUT(btn(d, "Done")->isEnabled(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(idle(d), 20000);
     }
-
-    static void pickTab(QDialog* d, const QString& tab) { d->findChild<QComboBox*>("linkTab")->setCurrentText(tab); }
-    QJsonArray reports(const QString& name) const
+    static void pickTab(QDialog* d, const QString& tab) { QTest::mouseClick(btn(d, tab), Qt::LeftButton); }
+    static void select(QDialog* d, const QString& n)
     {
-        QFile f(m_tmp->filePath("private/compat.json"));
-        if (!f.open(QIODevice::ReadOnly))
-            return {};
-        return QJsonDocument::fromJson(f.readAll()).object().value(name).toArray();
+        QVERIFY2(row(d, n), qPrintable(n));
+        auto* list = d->findChild<QTreeWidget*>();
+        const QRect r = list->visualItemRect(row(d, n));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(list->columnWidth(0) + 40, r.center().y()));
+        QCOMPARE(list->currentItem(), row(d, n));
+    }
+    // A real click on the box, as the user does it.
+    static void clickBox(QDialog* d, const QString& n)
+    {
+        auto* list = d->findChild<QTreeWidget*>();
+        const QRect r = list->visualItemRect(row(d, n));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(r.left() + 12, r.center().y()));
     }
     void answer(QMessageBox::StandardButton b)
     {
@@ -113,18 +149,130 @@ void TestLinks::init()
     QVERIFY(root.mkpath("tools") && root.mkpath("private"));
     for (const QFileInfo& f : QDir(TOOLS_DIR).entryInfoList({"*.py"}, QDir::Files))
         QVERIFY(QFile::copy(f.filePath(), root.filePath("tools/" + f.fileName())));
-    file("private/games.json", R"({"games": [{"id": "CUSA26605", "title": "The Pedestrian", "builds": [], "tests": [
-        {"file": "PS4 5.05 CUSA26605 The Pedestrian (01.01) backport files.zip", "viking": "", "vault": "", "size": 0,
-         "status": "Waiting for testing", "version": "01.01", "target": "PS4 5.05+", "label": "backport files"}]}]})");
+    file("private/config.json", "{}");
+    file("private/games.json", R"({"games": [{"id": "CUSA26605", "title": "The Pedestrian", "builds": [], "tests": [],
+        "originals": {"base": "01.00", "update": "01.01"}, "ps4": {"version": "01.01", "target": "PS4 5.05+"}}]})");
 }
 
+void TestLinks::ticksRows()
+{
+    auto d = open();
+    auto* list = d->findChild<QTreeWidget*>();
+    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 4, 20000);
+    QCOMPARE(row(d.get(), "Base")->text(1), QString("Version 01.00, no download"));
+    QCOMPARE(row(d.get(), "Update")->text(1), QString("Version 01.01, no download"));
+    QCOMPARE(row(d.get(), "Update and backport")->text(1), QString("No link yet"));
+    QCOMPARE(ticks(d.get()), QStringList());
+    QVERIFY(!d->changed());
+
+    // Three clicks right after each other: every one is saved.
+    clickBox(d.get(), "Base");
+    clickBox(d.get(), "Update");
+    clickBox(d.get(), "Update and backport");
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()) && tests().size() == 1, 20000);
+    QCOMPARE(ticks(d.get()), QStringList({"Base", "Update", "Update and backport"}));
+    QCOMPARE(shown("tests"), QJsonArray({"base", "update"}));
+    QCOMPARE(tests()[0].toObject().value("label").toString(), QString("Update and backport"));
+    QCOMPARE(tests()[0].toObject().value("version").toString(), QString("01.01"));
+    QCOMPARE(name(d.get())->text(), QString("Update and backport"));  // ready for its link
+    QVERIFY2(note(d.get()).contains("Link coming soon"), qPrintable(note(d.get())));
+    QVERIFY(d->changed());
+
+    // The other tab has ticks of its own.
+    pickTab(d.get(), "PS4");
+    QCOMPARE(ticks(d.get()), QStringList());
+    QVERIFY(name(d.get())->text().isEmpty());
+    clickBox(d.get(), "Base");
+    QTRY_COMPARE_WITH_TIMEOUT(shown("ps4"), QJsonArray({"base"}), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+
+    pickTab(d.get(), "PS4 backport tests");
+    clickBox(d.get(), "Update");
+    clickBox(d.get(), "Update and backport");
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()) && tests().isEmpty(), 20000);
+    QCOMPARE(ticks(d.get()), QStringList({"Base"}));
+    QCOMPARE(shown("tests"), QJsonArray({"base"}));
+    QVERIFY(name(d.get())->text().isEmpty());
+
+    // Opened again: the same ticks.
+    auto e = open();
+    QTRY_COMPARE_WITH_TIMEOUT(ticks(e.get()), QStringList({"Base"}), 20000);
+}
+
+// Pick the row, give the file, press Add: it is ticked and has the row's name.
+void TestLinks::attachesToRow()
+{
+    auto d = open();
+    QTRY_VERIFY_WITH_TIMEOUT(row(d.get(), "Backport"), 20000);
+    select(d.get(), "Backport");
+    QCOMPARE(name(d.get())->text(), QString("Backport"));
+    QVERIFY(!btn(d.get(), "Remove link")->isEnabled());
+    what(d.get())->setText(file("a.zip", "one"));
+    QTest::mouseClick(btn(d.get(), "Add"), Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(row(d.get(), "Backport")->text(1) == "a.zip" && idle(d.get()), 20000);
+    QCOMPARE(ticks(d.get()), QStringList({"Backport"}));
+    QCOMPARE(d->findChild<QTreeWidget*>()->topLevelItemCount(), 4);
+    QVERIFY(name(d.get())->text().isEmpty() && what(d.get())->text().isEmpty());
+
+    // Not shown for now: the link stays, and comes back with the tick.
+    clickBox(d.get(), "Backport");
+    QTRY_VERIFY_WITH_TIMEOUT(tests()[0].toObject().value("hidden").toBool() && idle(d.get()), 20000);
+    QCOMPARE(row(d.get(), "Backport")->text(1), QString("a.zip"));
+    clickBox(d.get(), "Backport");
+    QTRY_VERIFY_WITH_TIMEOUT(!tests()[0].toObject().contains("hidden") && idle(d.get()), 20000);
+
+    // Without its link the row stays ticked and waits for the next one.
+    select(d.get(), "Backport");
+    answer(QMessageBox::Yes);
+    QTest::mouseClick(btn(d.get(), "Remove link"), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(row(d.get(), "Backport")->text(1), QString("No link yet"), 20000);
+    QCOMPARE(ticks(d.get()), QStringList({"Backport"}));
+    QCOMPARE(name(d.get())->text(), QString("Backport"));
+}
+
+// Ticking and saving never changes which row a chosen file goes to.
+void TestLinks::keepsPickedRow()
+{
+    auto d = open();
+    QTRY_VERIFY_WITH_TIMEOUT(row(d.get(), "Backport"), 20000);
+    clickBox(d.get(), "Backport");
+    clickBox(d.get(), "Update and backport");
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    QCOMPARE(name(d.get())->text(), QString("Update and backport"));  // the last one ticked
+    select(d.get(), "Backport");
+    select(d.get(), "Update and backport");
+    what(d.get())->setText(file("ub.zip", "one"));
+    clickBox(d.get(), "Base");
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    QCOMPARE(name(d.get())->text(), QString("Update and backport"));
+    clickBox(d.get(), "Backport");
+    clickBox(d.get(), "Backport");  // off and on again
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    QCOMPARE(ticks(d.get()), QStringList({"Base", "Backport", "Update and backport"}));
+    QCOMPARE(name(d.get())->text(), QString("Update and backport"));
+    pickTab(d.get(), "PS4");
+    pickTab(d.get(), "PS4 backport tests");
+    QCOMPARE(name(d.get())->text(), QString("Update and backport"));
+    QTest::mouseClick(btn(d.get(), "Add"), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(row(d.get(), "Update and backport")->text(1), QString("ub.zip"), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    QCOMPARE(row(d.get(), "Backport")->text(1), QString("No link yet"));
+    QCOMPARE(name(d.get())->text(), QString("Backport"));  // the one that still waits
+
+    // Half a name typed while a tick is being saved stays.
+    name(d.get())->setText("Backp");
+    clickBox(d.get(), "Update");
+    name(d.get())->setText("Backport");
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    QCOMPARE(name(d.get())->text(), QString("Backport"));
+}
+
+// Links under any other name are rows of their own below the four.
 void TestLinks::addRenameRemove()
 {
     auto d = open();
     auto* list = d->findChild<QTreeWidget*>();
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
-    QCOMPARE(list->topLevelItemCount(), 0);  // the empty place on the site is not a link
-    QVERIFY(!d->changed());
+    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 4, 20000);
     QVERIFY(!btn(d.get(), "Add")->isEnabled());
 
     QVERIFY(QDir(m_tmp->path()).mkpath("other"));
@@ -134,13 +282,12 @@ void TestLinks::addRenameRemove()
     QVERIFY2(note(d.get()).contains("already under PS4 backport tests"), qPrintable(note(d.get())));
     add(d.get(), "Backport 2", a2);
     add(d.get(), QString::fromUtf8("-Original files \xC3\xA4"), QDir::toNativeSeparators(b));
-    QCOMPARE(list->topLevelItemCount(), 3);
-    QCOMPARE(list->topLevelItem(0)->text(0), QString("Backport 1"));
-    QCOMPARE(list->topLevelItem(2)->text(0), QString::fromUtf8("-Original files \xC3\xA4"));
+    QCOMPARE(list->topLevelItemCount(), 7);
+    QCOMPARE(ticks(d.get()), QStringList({"Backport 1", "Backport 2", QString::fromUtf8("-Original files \xC3\xA4")}));
     QVERIFY(d->changed());
-    QVERIFY(d->findChild<QLineEdit*>("linkName")->text().isEmpty());
+    QVERIFY(name(d.get())->text().isEmpty());
 
-    list->setCurrentItem(list->topLevelItem(1));
+    select(d.get(), "Backport 2");
     QTimer::singleShot(200, this, [] {
         auto* in = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
         QVERIFY(in);
@@ -149,57 +296,69 @@ void TestLinks::addRenameRemove()
         in->accept();
     });
     QTest::mouseClick(btn(d.get(), "Rename..."), Qt::LeftButton);
-    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItem(1) ? list->topLevelItem(1)->text(0) : QString(), QString("DLC test"), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(row(d.get(), "DLC test") && idle(d.get()), 20000);
 
-    list->setCurrentItem(list->topLevelItem(0));
-    QTimer::singleShot(200, this, [] {
-        auto* q = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        QVERIFY(q);
-        q->button(QMessageBox::Yes)->click();
-    });
-    QTest::mouseClick(btn(d.get(), "Remove"), Qt::LeftButton);
-    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 20000);
+    select(d.get(), "Backport 1");
+    answer(QMessageBox::Yes);
+    QTest::mouseClick(btn(d.get(), "Remove link"), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 6, 20000);
 
-    const QJsonArray tests = savedGame().value("tests").toArray();
-    QCOMPARE(tests.size(), 2);
-    QCOMPARE(tests[0].toObject().value("label").toString(), QString("DLC test"));
-    QCOMPARE(tests[0].toObject().value("file").toString(), QString("my files (Backport 2).zip"));
-    QCOMPARE(tests[1].toObject().value("version").toString(), QString("01.01"));
+    QCOMPARE(tests().size(), 2);
+    QCOMPARE(tests()[0].toObject().value("label").toString(), QString("DLC test"));
+    QCOMPARE(tests()[0].toObject().value("file").toString(), QString("my files (Backport 2).zip"));
+    QCOMPARE(tests()[1].toObject().value("version").toString(), QString("01.01"));
     QVERIFY(QFile::exists(a));  // removing a link never deletes the file
 }
 
 void TestLinks::refusals()
 {
     auto d = open();
-    auto* list = d->findChild<QTreeWidget*>();
-    add(d.get(), "Backport 1", file("a.zip", "one"));
-    add(d.get(), "backport 1", file("b.zip", "two"));
-    QVERIFY2(note(d.get()).contains("already has a link called"), qPrintable(note(d.get())));
-    // What was typed stays, so only the name needs changing.
-    QCOMPARE(d->findChild<QLineEdit*>("linkName")->text(), QString("backport 1"));
     add(d.get(), "Gone", m_tmp->filePath("nope.zip"));
     QVERIFY2(note(d.get()).startsWith("File not found"), qPrintable(note(d.get())));
+    QCOMPARE(name(d.get())->text(), QString("Gone"));  // what was typed stays
     add(d.get(), "Other host", "https://example.com/a.zip");
     QVERIFY2(note(d.get()).contains("VikingFile link"), qPrintable(note(d.get())));
     add(d.get(), "Game", file("EP2236-CUSA26605_00-X-A0100-V0100.pkg", "one"));
     QVERIFY2(note(d.get()).contains("Full base game"), qPrintable(note(d.get())));
-    QCOMPARE(list->topLevelItemCount(), 1);
+    add(d.get(), "Base", file("a.zip", "one"));
+    QVERIFY2(note(d.get()).contains("version only"), qPrintable(note(d.get())));
+    QCOMPARE(tests().size(), 0);
+
+    // A full download has no separate update to tick.
+    file("private/games.json", R"({"games": [{"id": "CUSA26605", "title": "The Pedestrian", "builds": [], "tests": [],
+        "originals": {"base": "01.53", "update": ""}, "ps4": {"version": "01.53", "target": "PS4 5.05+"}}]})");
+    auto e = open();
+    QTRY_VERIFY_WITH_TIMEOUT(row(e.get(), "Update"), 20000);
+    clickBox(e.get(), "Update");
+    QCOMPARE(ticks(e.get()), QStringList());
+    QVERIFY(idle(e.get()));
+}
+
+void TestLinks::replacesLink()
+{
+    auto d = open();
+    add(d.get(), "Backport", file("a.zip", "one"));
+    answer(QMessageBox::No);
+    add(d.get(), "backport", file("b.zip", "two"));
+    QCOMPARE(tests()[0].toObject().value("file").toString(), QString("a.zip"));
+    QCOMPARE(what(d.get())->text(), m_tmp->filePath("b.zip"));
+    answer(QMessageBox::Yes);
+    add(d.get(), "backport", m_tmp->filePath("b.zip"));
+    QCOMPARE(tests().size(), 1);
+    QCOMPARE(tests()[0].toObject().value("file").toString(), QString("b.zip"));
+    QCOMPARE(tests()[0].toObject().value("label").toString(), QString("Backport"));
 }
 
 void TestLinks::notAddedYet()
 {
     auto d = open();
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
-    d->findChild<QLineEdit*>("linkName")->setText("Backport 1");
-    d->findChild<QLineEdit*>("linkWhat")->setText("https://vikingfile.com/f/x");
-    QTimer::singleShot(200, this, [] {
-        auto* q = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        QVERIFY(q);
-        q->button(QMessageBox::No)->click();
-    });
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    name(d.get())->setText("Backport 1");
+    what(d.get())->setText("https://vikingfile.com/f/x");
+    answer(QMessageBox::No);
     QTest::keyClick(d.get(), Qt::Key_Escape);
     QVERIFY(d->isVisible());
-    d->findChild<QLineEdit*>("linkWhat")->clear();
+    what(d.get())->clear();
     QTest::mouseClick(btn(d.get(), "Done"), Qt::LeftButton);
     QVERIFY(!d->isVisible());
 }
@@ -208,118 +367,118 @@ void TestLinks::dropsFiles()
 {
     auto d = open();
     auto* list = d->findChild<QTreeWidget*>();
-    auto *name = d->findChild<QLineEdit*>("linkName"), *what = d->findChild<QLineEdit*>("linkWhat");
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 4, 20000);
     const QString a = file("one.zip", "one"), b = file("two.zip", "two");
-    QMimeData mime;
-    mime.setUrls({QUrl::fromLocalFile(a), QUrl::fromLocalFile(b)});
-    QDragEnterEvent enter(QPoint(20, 20), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(d.get(), &enter);
-    QVERIFY(enter.isAccepted());
-    QDropEvent drop(QPointF(20, 20), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(d.get(), &drop);
-    QCOMPARE(what->text(), QDir::toNativeSeparators(a));
-    QVERIFY(name->text().isEmpty());  // the name is always the user's own
+    auto drop = [&](const QStringList& files, QPoint at) {
+        QMimeData mime;
+        QList<QUrl> urls;
+        for (const QString& f : files)
+            urls << QUrl::fromLocalFile(f);
+        mime.setUrls(urls);
+        QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(d.get(), &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent e(QPointF(at), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(d.get(), &e);
+    };
+    auto on = [&](const QString& n) { return list->viewport()->mapTo(d.get(), list->visualItemRect(row(d.get(), n)).center()); };
+
+    // On Base: said why not, nothing waits. On a row: it is for that row.
+    drop({a}, on("Base"));
+    QVERIFY2(note(d.get()).contains("without a download"), qPrintable(note(d.get())));
+    QVERIFY(what(d.get())->text().isEmpty());
+    drop({a, b}, on("Update and backport"));
+    QCOMPARE(what(d.get())->text(), QDir::toNativeSeparators(a));
+    QCOMPARE(name(d.get())->text(), QString("Update and backport"));
     QVERIFY2(note(d.get()).contains("1 more"), qPrintable(note(d.get())));
-    name->setText("Backport 1");
     QTest::mouseClick(btn(d.get(), "Add"), Qt::LeftButton);
-    QTRY_COMPARE_WITH_TIMEOUT(what->text(), QDir::toNativeSeparators(b), 20000);
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
-    name->setText("DLC test");
+    QTRY_COMPARE_WITH_TIMEOUT(what(d.get())->text(), QDir::toNativeSeparators(b), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    QVERIFY(name(d.get())->text().isEmpty());  // the next one needs a name
+    name(d.get())->setText("DLC test");
     QTest::mouseClick(btn(d.get(), "Add"), Qt::LeftButton);
-    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 20000);
-    QVERIFY(what->text().isEmpty());
+    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 5, 20000);
+    QVERIFY(what(d.get())->text().isEmpty());
+    drop({file("three.zip", "three")}, QPoint(20, 20));  // anywhere else in the window
+    QVERIFY(name(d.get())->text().isEmpty() && !what(d.get())->text().isEmpty());
+    // A second one on a row while the first still waits: it says so, and gets that row on its turn.
+    drop({file("four.zip", "four")}, on("Backport"));
+    QVERIFY2(note(d.get()).contains("four.zip waits"), qPrintable(note(d.get())));
+    QVERIFY(name(d.get())->text().isEmpty());
+    name(d.get())->setText("Restore files");
+    QTest::mouseClick(btn(d.get(), "Add"), Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()) && what(d.get())->text().endsWith("four.zip"), 20000);
+    QCOMPARE(name(d.get())->text(), QString("Backport"));
 }
 
-// Confirmed first, link later: under PS4 the app asks, and only a Yes puts the file on the confirmed entry.
+// Confirmed first, link later: the window opens on PS4 with that row ready, and its report stays.
 void TestLinks::linkForConfirmed()
 {
     file("private/games.json", R"({"games": [{"id": "CUSA26605", "title": "The Pedestrian", "tests": [], "builds": [
-        {"file": "PS4 5.05 CUSA26605 The Pedestrian (01.01) backport files.zip", "viking": "", "vault": "", "size": 0,
+        {"file": "CUSA26605 Update and backport on PS4", "label": "Update and backport", "named": true, "viking": "", "vault": "", "size": 0,
          "version": "01.01", "tier": "PS4 5.05+"}]}]})");
-    file("private/compat.json", R"({"PS4 5.05 CUSA26605 The Pedestrian (01.01) backport files.zip": [{"fw": "5.05"}]})");
+    file("private/compat.json", R"({"CUSA26605 Update and backport on PS4": [{"fw": "5.05", "console": "PS4", "result": "Works"}]})");
     auto d = open();
-    auto* list = d->findChild<QTreeWidget*>();
-    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 20000);
-    QCOMPARE(d->findChild<QComboBox*>("linkTab")->currentText(), QString("PS4"));
-    answer(QMessageBox::No);
+    QTRY_COMPARE_WITH_TIMEOUT(ticks(d.get()), QStringList({"Update and backport"}), 20000);
+    QVERIFY(btn(d.get(), "PS4")->isChecked());
+    QCOMPARE(row(d.get(), "Update and backport")->text(3), QString("PS4 5.05"));
+    QCOMPARE(name(d.get())->text(), QString("Update and backport"));
     add(d.get(), "Restore files", file("restore.zip", "zero"));
-    QCOMPARE(savedGame().value("builds").toArray().size(), 2);
-    list->setCurrentItem(list->topLevelItem(1));
-    answer(QMessageBox::Yes);
-    QTest::mouseClick(btn(d.get(), "Remove"), Qt::LeftButton);
-    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 20000);
-    pickTab(d.get(), "PS4 backport tests");  // no question
-    add(d.get(), "DLC test", file("dlc.zip", "one"));
-    QCOMPARE(savedGame().value("tests").toArray().size(), 1);
-    pickTab(d.get(), "PS4");
-    answer(QMessageBox::Yes);
-    add(d.get(), "Backport files V2", file("b.zip", "two"));
-    const QJsonArray builds = savedGame().value("builds").toArray();
-    QCOMPARE(builds.size(), 1);
-    QCOMPARE(builds[0].toObject().value("file").toString(), QString("b.zip"));
-    QCOMPARE(builds[0].toObject().value("label").toString(), QString("Backport files V2"));
-    QCOMPARE(builds[0].toObject().value("tier").toString(), QString("PS4 5.05+"));
+    QCOMPARE(builds().size(), 2);
+    QCOMPARE(reports("restore.zip").size(), 0);
+    add(d.get(), "Update and backport", file("b.zip", "two"));
+    QCOMPARE(builds().size(), 2);
+    QCOMPARE(builds()[0].toObject().value("file").toString(), QString("b.zip"));
+    QCOMPARE(builds()[0].toObject().value("tier").toString(), QString("PS4 5.05+"));
     QCOMPARE(reports("b.zip").size(), 1);
-    add(d.get(), "Backport 3", file("c.zip", "three"));  // nothing is waiting any more, so no question
-    QCOMPARE(savedGame().value("builds").toArray().size(), 2);
+    QVERIFY(!json("compat.json").contains("CUSA26605 Update and backport on PS4"));
 }
 
 void TestLinks::addsToPs4()
 {
     auto d = open();
-    auto* list = d->findChild<QTreeWidget*>();
     auto* fw = d->findChild<QLineEdit*>("linkFw");
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
-    QCOMPARE(d->findChild<QComboBox*>("linkTab")->currentText(), QString("PS4 backport tests"));
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    QVERIFY(btn(d.get(), "PS4 backport tests")->isChecked());
     QVERIFY(!fw->isVisible());
 
-    // Nobody tested it: no report, and the game keeps its place under the tests.
+    // Nobody tested it: no report.
     pickTab(d.get(), "PS4");
     QVERIFY(fw->isVisible());
     add(d.get(), "Restore files", file("restore.zip", "one"));
-    QCOMPARE(list->topLevelItem(0)->text(3), QString("PS4"));
-    QCOMPARE(savedGame().value("builds").toArray()[0].toObject().value("tier").toString(), QString("PS4 5.05+"));
-    QCOMPARE(savedGame().value("tests").toArray().size(), 1);
+    QVERIFY(row(d.get(), "Restore files")->text(3).isEmpty());
+    QCOMPARE(builds()[0].toObject().value("tier").toString(), QString("PS4 5.05+"));
     QCOMPARE(reports("restore.zip").size(), 0);
 
-    // Tested: the report is kept, and the empty place under the tests goes.
-    d->findChild<QLineEdit*>("linkName")->setText("Backport 1");
-    d->findChild<QLineEdit*>("linkWhat")->setText(file("b.zip", "two"));
+    // Tested: the report is kept with it.
+    name(d.get())->setText("Backport");
+    what(d.get())->setText(file("b.zip", "two"));
     fw->setText("5.");
     QVERIFY(!btn(d.get(), "Add")->isEnabled());
     fw->setText("5.05");
-    add(d.get(), "Backport 1", file("b.zip", "two"));
-    QCOMPARE(savedGame().value("builds").toArray().size(), 2);
-    QCOMPARE(savedGame().value("tests").toArray().size(), 0);
+    add(d.get(), "Backport", file("b.zip", "two"));
+    QCOMPARE(row(d.get(), "Backport")->text(3), QString("PS4 5.05"));
     QCOMPARE(reports("b.zip")[0].toObject().value("fw").toString(), QString("5.05"));
-    QCOMPARE(reports("b.zip")[0].toObject().value("console").toString(), QString("PS4"));
     QVERIFY(fw->text().isEmpty());
+    QCOMPARE(tests().size(), 0);
 
-    // With only untested links left, the game has its place under the tests again.
-    list->setCurrentItem(list->topLevelItem(1));
+    select(d.get(), "Backport");
     answer(QMessageBox::Yes);
-    QTest::mouseClick(btn(d.get(), "Remove"), Qt::LeftButton);
-    QTRY_COMPARE_WITH_TIMEOUT(savedGame().value("tests").toArray().size(), 1, 20000);
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
-    QCOMPARE(list->topLevelItemCount(), 1);
+    QTest::mouseClick(btn(d.get(), "Remove link"), Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()) && row(d.get(), "Backport")->text(1) == "No link yet", 20000);
     QCOMPARE(reports("b.zip").size(), 0);
-
-    add(d.get(), "Backport 1", m_tmp->filePath("b.zip"));
+    add(d.get(), "Backport", m_tmp->filePath("b.zip"));
     add(d.get(), "Again", m_tmp->filePath("b.zip"));
     QVERIFY2(note(d.get()).contains("already under PS4 as"), qPrintable(note(d.get())));
 }
 
 void TestLinks::movesBothWays()
 {
-    file("private/config.json", "{}");
     auto d = open();
-    auto* list = d->findChild<QTreeWidget*>();
     auto* move = d->findChild<QPushButton*>("moveLink");
-    add(d.get(), "Backport 1", file("a.zip", "one"));
-    add(d.get(), "Backport 2", file("b.zip", "two"));
+    add(d.get(), "Update and backport", file("a.zip", "one"));
     QVERIFY(!move->isEnabled());
-    list->setCurrentItem(list->topLevelItem(1));
+    select(d.get(), "Update and backport");
     QCOMPARE(move->text(), QString("Move to PS4..."));
     QTimer::singleShot(200, this, [] {
         QWidget* w = QApplication::activeModalWidget();
@@ -333,48 +492,57 @@ void TestLinks::movesBothWays()
         ok->click();
     });
     QTest::mouseClick(move, Qt::LeftButton);
-    QTRY_COMPARE_WITH_TIMEOUT(savedGame().value("builds").toArray().size(), 1, 20000);
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
-    QCOMPARE(list->topLevelItem(0)->text(0), QString("Backport 2"));
-    QCOMPARE(list->topLevelItem(0)->text(3), QString("PS4"));
-    QCOMPARE(savedGame().value("tests").toArray().size(), 1);
-    QCOMPARE(reports("b.zip")[0].toObject().value("fw").toString(), QString("6.72"));
-    QCOMPARE(reports("b.zip")[0].toObject().value("console").toString(), QString("PS4 Pro"));
+    QTRY_VERIFY_WITH_TIMEOUT(builds().size() == 1 && idle(d.get()), 20000);
+    QCOMPARE(tests().size(), 0);
+    QCOMPARE(row(d.get(), "Update and backport")->text(1), QString("No link yet"));
+    pickTab(d.get(), "PS4");
+    QCOMPARE(ticks(d.get()), QStringList({"Update and backport"}));
+    QCOMPARE(row(d.get(), "Update and backport")->text(3), QString("PS4 Pro 6.72"));
+    QCOMPARE(reports("a.zip")[0].toObject().value("console").toString(), QString("PS4 Pro"));
 
-    list->setCurrentItem(list->topLevelItem(0));
+    select(d.get(), "Update and backport");
     QCOMPARE(move->text(), QString("Move to PS4 backport tests"));
     answer(QMessageBox::Yes);
     QTest::mouseClick(move, Qt::LeftButton);
-    QTRY_COMPARE_WITH_TIMEOUT(savedGame().value("tests").toArray().size(), 2, 20000);
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
-    QCOMPARE(savedGame().value("builds").toArray().size(), 0);
-    QCOMPARE(reports("b.zip").size(), 0);
-    const QJsonObject back = savedGame().value("tests").toArray()[1].toObject();
-    QCOMPARE(back.value("label").toString(), QString("Backport 2"));
+    QTRY_VERIFY_WITH_TIMEOUT(tests().size() == 1 && idle(d.get()), 20000);
+    QCOMPARE(builds().size(), 0);
+    QCOMPARE(reports("a.zip").size(), 0);
+    const QJsonObject back = tests()[0].toObject();
+    QCOMPARE(back.value("label").toString(), QString("Update and backport"));
     QCOMPARE(back.value("target").toString(), QString("PS4 5.05+"));
     QVERIFY(!back.contains("tier"));
 }
 
-// A scanned ZIP can carry the same words as a typed name: Remove takes the selected row, not the first match.
+// A tick that was not saved goes back to what is saved, and says why.
+void TestLinks::failedTick()
+{
+    auto d = open();
+    QTRY_VERIFY_WITH_TIMEOUT(row(d.get(), "Base"), 20000);
+    file("tools/ps4_entry.py", "import sys\nif 'tick' in sys.argv: sys.exit('ERROR: disk full')\n"
+                               "print('[{\"tab\": \"tests\", \"kind\": \"base\", \"name\": \"Base\", \"version\": \"01.00\", \"shown\": false}]')\n");
+    clickBox(d.get(), "Base");
+    QCOMPARE(ticks(d.get()), QStringList({"Base"}));
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()) && ticks(d.get()).isEmpty(), 20000);
+    QCOMPARE(note(d.get()), QString("Disk full"));
+    QVERIFY(!d->changed());
+}
+
+// Two rows with one name (a scanned ZIP and a typed name): Remove takes the selected row, not the first match.
 void TestLinks::sameNameRows()
 {
-    file("private/config.json", "{}");
     file("private/games.json", R"({"games": [{"id": "CUSA26605", "title": "The Pedestrian", "builds": [], "tests": [
-        {"file": "typed.zip", "label": "Backport files", "named": true, "viking": "https://vikingfile.com/f/A", "size": 1, "version": "01.01", "target": "PS4 5.05+"},
+        {"file": "typed.zip", "label": "Backport", "named": true, "viking": "https://vikingfile.com/f/A", "size": 1, "version": "01.01", "target": "PS4 5.05+"},
         {"file": "scanned.zip", "label": "backport files", "viking": "https://vikingfile.com/f/B", "size": 1, "version": "01.01", "target": "PS4 5.05+"}]}]})");
     auto d = open();
     auto* list = d->findChild<QTreeWidget*>();
-    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 20000);
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
-    list->setCurrentItem(list->topLevelItem(1));
-    QTimer::singleShot(200, this, [] {
-        auto* q = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        QVERIFY(q);
-        q->button(QMessageBox::Yes)->click();
-    });
-    QTest::mouseClick(btn(d.get(), "Remove"), Qt::LeftButton);
-    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 20000);
-    QCOMPARE(list->topLevelItem(0)->text(1), QString("typed.zip"));
+    QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 5, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    list->setCurrentItem(list->topLevelItem(4));
+    QCOMPARE(list->topLevelItem(4)->text(1), QString("scanned.zip"));
+    answer(QMessageBox::Yes);
+    QTest::mouseClick(btn(d.get(), "Remove link"), Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()) && tests().size() == 1, 20000);  // no empty row next to the other Backport
+    QCOMPARE(tests()[0].toObject().value("file").toString(), QString("typed.zip"));
 }
 
 void TestLinks::closesWhileWorking()
@@ -382,23 +550,16 @@ void TestLinks::closesWhileWorking()
     // Closed while it only reads the list: no question, nothing reported as changed.
     file("tools/ps4_entry.py", "import time\ntime.sleep(60)\n");
     auto r = open();
-    QVERIFY(!r->findChild<QLineEdit*>("linkName")->isEnabled());
+    QVERIFY(!name(r.get())->isEnabled());
     r->reject();
     QVERIFY(!r->isVisible() && !r->changed() && !r->stopped());
 
     file("tools/ps4_entry.py", "import sys, time\ntime.sleep(60 if 'link' in sys.argv else 0)\nprint('[]')\n");
     auto d = open();
-    QTRY_VERIFY_WITH_TIMEOUT(btn(d.get(), "Done")->isEnabled(), 20000);
-    d->findChild<QLineEdit*>("linkName")->setText("Backport 1");
-    d->findChild<QLineEdit*>("linkWhat")->setText("x");
+    QTRY_VERIFY_WITH_TIMEOUT(idle(d.get()), 20000);
+    name(d.get())->setText("Backport 1");
+    what(d.get())->setText("x");
     QTest::mouseClick(btn(d.get(), "Add"), Qt::LeftButton);
-    auto answer = [this](QMessageBox::StandardButton b) {
-        QTimer::singleShot(200, this, [b] {
-            auto* q = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            QVERIFY(q);
-            q->button(b)->click();
-        });
-    };
     answer(QMessageBox::No);
     d->reject();
     QVERIFY(d->isVisible());
@@ -409,6 +570,22 @@ void TestLinks::closesWhileWorking()
     QVERIFY(!d->isVisible());
     QVERIFY(t.elapsed() < 5000);
     QVERIFY(d->stopped() && !d->changed());
+}
+
+// Tick, tick, Done without waiting: both are saved, then it closes by itself.
+void TestLinks::closesAfterTick()
+{
+    auto d = open();
+    QTRY_VERIFY_WITH_TIMEOUT(row(d.get(), "Base"), 20000);
+    clickBox(d.get(), "Base");
+    clickBox(d.get(), "Backport");
+    QTest::mouseClick(btn(d.get(), "Done"), Qt::LeftButton);
+    QTest::mouseClick(btn(d.get(), "Done"), Qt::LeftButton);  // no question
+    QVERIFY(!QApplication::activeModalWidget());
+    QTRY_VERIFY_WITH_TIMEOUT(!d->isVisible(), 20000);
+    QVERIFY(d->changed() && !d->stopped());
+    QCOMPARE(shown("tests"), QJsonArray({"base"}));
+    QCOMPARE(tests().size(), 1);
 }
 
 int main(int argc, char* argv[])

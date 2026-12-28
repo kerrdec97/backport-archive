@@ -38,6 +38,8 @@
 #include <QVBoxLayout>
 #include <QtConcurrent>
 
+#include <algorithm>
+
 namespace {
 
 const QList<QPair<QString, QString>> kSteps = {
@@ -749,10 +751,11 @@ void MainWindow::showGame(const QString& id)
     qint64 total = 0;
     for (const ArchiveItem& i : g->items)
         total += i.size;
+    const int files = int(std::count_if(g->items.begin(), g->items.end(), [](const ArchiveItem& i) { return i.state != "listing"; }));
     QStringList meta = {g->id};
     if (!g->region.isEmpty())
         meta << g->region;
-    meta << QStringLiteral("%1 file%2").arg(g->items.size()).arg(g->items.size() == 1 ? "" : "s") << humanSize(total);
+    meta << QStringLiteral("%1 file%2").arg(files).arg(files == 1 ? "" : "s") << humanSize(total);
     if (!g->group.isEmpty())
         meta << "shown with " + g->group + " on the site";
     m_dMeta->setText(meta.join(" · "));
@@ -761,15 +764,15 @@ void MainWindow::showGame(const QString& id)
     QString html;
     for (const ArchiveItem& i : g->items) {
         QString head = kindText(i.kind, i.tier);
-        if (g->ps4() && !i.label.isEmpty())
-            head = i.kind == "test" ? i.label : i.label + " · " + head;
-        else if (i.kind == "test" && !i.label.isEmpty())
+        if (i.kind == "test" && !i.label.isEmpty())
             head += " · " + i.label;
+        if (g->ps4())
+            head = (i.label.isEmpty() ? QStringLiteral("Backport") : i.label) + (i.kind == "test" ? " · PS4 backport tests" : " · PS4");
         if (i.state == "listing") {
-            html += QStringLiteral("<div style='color:#9a94b8'>No link under PS4 backport tests yet. Press Add or edit links to add one.</div>");
+            html += QStringLiteral("<div style='margin-bottom:14px'><b>%1</b> &nbsp;<span style='color:#9a94b8'>No link yet</span></div>").arg(esc(head));
             continue;
         }
-        const QString col = i.state == "published" ? "#78f5d0" : i.state == "missing" ? "#ff8fbf" : "#ffc857";
+        const QString col = i.state == "published" ? "#78f5d0" : i.state == "missing" ? "#ff8fbf" : i.state == "hidden" ? "#9a94b8" : "#ffc857";
         html += QStringLiteral("<div style='margin-bottom:14px'><b>%1</b> &nbsp;<span style='color:%2'>%3</span><br>"
                                "<span style='color:#9a94b8'>%4 · %5%6</span><br><span style='color:#6f6a8a; font-size:8.5pt'>%7</span><br>")
                     .arg(esc(head), col, esc(stateText(i.state)), esc(i.version.isEmpty() ? "-" : "v" + i.version),

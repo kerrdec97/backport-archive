@@ -32,7 +32,7 @@ without the password a visitor only sees the lock screen. The cover images in
 
 ## The uploader app (Windows)
 
-`uploader\dist\Backport Archive Uploader 1.2.exe` does everything below with one button:
+`uploader\dist\Backport Archive Uploader 1.3.exe` does everything below with one button:
 
 1. Drop new backport ZIPs, DLC folders or test builds on the window (or onto the EXE), or use the
    Add buttons. They are copied into your backports / WORKING DLC / TESTING folders.
@@ -41,12 +41,20 @@ without the password a visitor only sees the lock screen. The cover images in
    LinkVault vaults, build the site, publish to GitHub (and wait until the site shows it).
    **Stop** is safe: the next run carries on where it stopped.
 
-**PS4 links:** on **Library**, pick a PS4 game (tick **PS4 only** to see just those) and press **Add or edit
-links**. Type any name, then paste a VikingFile link, choose a file, or drop files on the window; add as many
-as you like, and press **Upload & publish** when done. **Site tab** decides where a link goes: **PS4 backport tests**
-or **PS4**; for PS4, give the console and firmware it works on, or leave the firmware empty and the site says
-"Released" instead of "Confirmed". **Move to PS4** does the same for a link that is already under the tests. Each link gets its own LinkVault page. Full base game
-and update packages are refused, because everyone with the site password could download them.
+**PS4 games:** on **Library**, pick a PS4 game (tick **PS4 only** to see just those) and press **Add or edit
+links**. The window has the site's two PS4 tabs, **PS4 backport tests** and **PS4**, each with the same four rows:
+**Base**, **Update**, **Backport**, **Update and backport**. Only ticked rows are on the site, and a game is on a tab
+only when something is ticked there.
+
+- To attach something, pick a row (or type any other name, for example "DLC test"), paste a VikingFile link, choose a
+  file or drop one on the row, and press **Add**. A ticked row without a link says "Link coming soon" on the site.
+- Under **PS4**, give the console and firmware it works on, or leave the firmware empty and the site says "Released"
+  instead of "Confirmed". **Move to PS4** does the same for a link that is already under the tests.
+- **Base** and **Update** show their version and a **Send test result** button. They have no download, and full base
+  game and update packages are refused, because everyone with the site password could download them.
+- Unticking a row with a link hides it and keeps the link. Each link gets its own LinkVault page.
+
+Press **Upload & publish** when done.
 
 **Library** shows every game with its LinkVault links (open or copy). **Settings** holds the
 folders, Python, and the site password / VikingFile hash / LinkVault key (saved only in
@@ -89,9 +97,10 @@ Names the scanner understands:
   --console PS4 --date YYYY-MM-DD`, which moves it to `PS4`. A later test of the same game needs its own name (`... backport files V2.zip`);
   confirming it takes the `V2` off again. A text file whose name starts with the ZIP's name is
   its note. Confirming a test archives that note, because it was about testing.
-  To list a game before anything is ready, run `ps4_entry.py add "<param.sfo>"`. Then add links to that listing
-  in the uploader app (see **PS4 links** above) or with `ps4_entry.py link CUSA26605 "Backport 1" <link or file>`.
-  When one is confirmed, run `confirm_test.py CUSA26605 --file "Backport 1" ...`; it keeps its name.
+  To list a game before anything is ready, run `ps4_entry.py add "<param.sfo>"`. Then tick its rows and add links in
+  the uploader app (see **PS4 games** above), or with `ps4_entry.py tick` and `ps4_entry.py link`.
+  When one is confirmed, run `confirm_test.py CUSA26605 --file "Update and backport" ...`; it keeps its name.
+  A new ZIP in these folders fills the game's ticked **Backport** row when that has no link yet.
 
 ## Game details
 

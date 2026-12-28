@@ -138,7 +138,7 @@
   const GENRE_MERGE = { "Simulator": "Simulation", "シミュレーション": "Simulation", "アドベンチャー": "Adventure" };
   function open(data) {
     const all = data.games.map((g) => {
-      g.originals = g.originals || []; g.builds = g.builds || []; g.tests = g.tests || []; g.dlc = g.dlc || []; g.fixes = g.fixes || []; g.details = g.details || {};
+      g.originals = (g.originals || []).map((o) => ({ ...o, show: { tests: [], ps4: [], ...o.show } })); g.builds = g.builds || []; g.tests = g.tests || []; g.dlc = g.dlc || []; g.fixes = g.fixes || []; g.details = g.details || {};
       g.versions = g.versions && g.versions.length ? g.versions : [{ id: g.id, region: g.region, title: "" }];
       const items = [...g.builds, ...g.dlc, ...g.fixes, ...g.tests];
       const genres = [...new Set((g.details.genres || []).map((x) => GENRE_MERGE[x] || x))];
@@ -151,7 +151,7 @@
         _search: fold([g.title, g.native, g.publisher, g.details.publisher, ...g.versions.map((v) => v.id + " " + v.title),
           genres.join(" "), items.map((x) => [x.version, x.label, x.file].join(" ")).join(" ")].join(" ")),
         _size: items.reduce((a, b) => a + (b.size || 0), 0),
-        _version: g.builds.map((b) => b.version).filter(Boolean).sort().pop() || items.map((b) => b.version).filter(Boolean).sort().pop() || "",
+        _version: g.builds.map((b) => b.version).filter(Boolean).sort().pop() || items.map((b) => b.version).filter(Boolean).sort().pop() || g.originals.map((o) => o.update || o.base).sort().pop() || "",
         _newest: items.length ? when(newestOf(items)) : "",
       };
     });
@@ -174,38 +174,39 @@
   const testBadge = (x) => `<span class="badge hot">${/pro/i.test(x.target) ? "PS5 PRO TEST" : "NEEDS TESTING"}</span>${x.pssr === "yes" ? pssrBadge("USES PSSR") : ""}`;
   const testActions = ({ g, x, i }) => `${linked(x) ? `<a class="btn btn-hot btn-sm" href="${esc(x.vault)}" target="_blank" rel="noopener noreferrer">${icon("download")}Download</a>` : `<span class="not-up">Link coming soon</span>`}
     <button class="btn btn-sm" data-test-result="${esc(g.id)}:${i}">Send test result</button>`;
-  // PS4 links carry the name typed in the uploader app ("Backport 1", "DLC test"); without one it is the backport update.
-  const linkName = (g, x) => (g.ps4 ? x.label || "Backport update" : "");
-  // A PS4 game is shown as original base, original update and backport update. The originals are what people own
-  // already: they have no download, only a button to say how the untouched game runs.
-  const originalName = (g, o) => `Original game, no backport: ${[o.base && `base ${o.base}`, o.update && `update ${o.update}`].filter(Boolean).join(" + ")}${g.versions.length > 1 ? ` (${o.pid})` : ""}`;
-  function originalRows(g) {
+  // Each PS4 tab shows the rows ticked for it in the uploader app: Base, Update, Backport, Update and backport, then
+  // links with other names. Base and Update are what people own already: they have no download, only a button to say
+  // how the untouched game runs. part: "tests" = PS4 backport tests, "builds" = PS4, "" = either (the game page).
+  const linkName = (g, x) => (g.ps4 ? x.label || "Backport" : "");
+  const buildName = (g, x) => (!g.ps4 ? x.file : linked(x) ? `${linkName(g, x)} (${x.file})` : `${linkName(g, x)}, version ${x.version}${g.versions.length > 1 ? ` (${x.pid})` : ""}`);
+  const shows = (o, kind, part) => [["tests", "tests"], ["builds", "ps4"]].some(([p, tab]) => (!part || p === part) && o.show[tab].includes(kind));
+  const onTab = (g, part) => g[part].length > 0 || g.originals.some((o) => shows(o, "base", part) || shows(o, "update", part));
+  const originalName = (g, o, part) => `Original game, no backport: ${["base", "update"].filter((k) => shows(o, k, part)).map((k) => `${k} ${o[k]}`.trim()).join(" + ")}${g.versions.length > 1 ? ` (${o.pid})` : ""}`;
+  function originalRows(g, part) {
     const many = g.versions.length > 1;
-    return g.originals.flatMap((o, i) => [["Original base", o.base, !o.update && "The full game in one download, no separate update"], ["Original update", o.update]]
-      .filter(([, v]) => v).map(([name, v, note], j, rows) => `<div class="ps4-link"><div><b>${name}</b>
-            <div class="item-sub"><span>Version ${esc(v)}</span>${many ? `<span class="mono">${esc(o.pid)}</span>` : ""}${note ? `<span>${note}</span>` : ""}</div></div>
-            <div class="ps4-link-act">${j === rows.length - 1 ? `<button class="btn btn-sm" data-original-result="${esc(g.id)}:${i}">Send test result</button>` : ""}</div></div>`)).join("");
+    return g.originals.flatMap((o, i) => [["Base", "base"], ["Update", "update"]]
+      .filter(([, k]) => shows(o, k, part)).map(([name, k], j, rows) => `<div class="ps4-link"><div><b>${name}</b>
+            <div class="item-sub">${o[k] ? `<span>Version ${esc(o[k])}</span>` : ""}${many ? `<span class="mono">${esc(o.pid)}</span>` : ""}</div></div>
+            <div class="ps4-link-act">${j === rows.length - 1 ? `<button class="btn btn-sm" data-original-result="${esc(g.id)}:${i}:${part}">Send test result</button>` : ""}</div></div>`)).join("");
   }
-  // The details under a backport's name; one without a typed name also says what it is made of, and its file
-  // when the card has several of those.
+  // The details under a link's name, with its file when the card has that name twice (a scanned V2).
   function ps4Meta(g, x, rows) {
-    const update = (g.originals.find((o) => o.pid === x.pid) || {}).update;
-    return [(x.target || x.tier) && `For ${esc(x.target || x.tier)}`,
-      !x.label && x.version && (update ? `Backport and update ${esc(x.version)} in one` : `Backport for version ${esc(x.version)}`),
-      x.size && size(x.size), x.added && `Added ${esc(x.added)}`, linked(x) && x.status && x.status !== "Needs testers" && esc(x.status),
-      !x.label && rows.filter((y) => !y.label).length > 1 && esc(x.file)].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
+    return [(x.target || x.tier) && `For ${esc(x.target || x.tier)}`, x.version && `Version ${esc(x.version)}`,
+      g.versions.length > 1 && `<span class="mono">${esc(x.pid)}</span>`, linked(x) && x.size && size(x.size), linked(x) && x.added && `Added ${esc(x.added)}`,
+      linked(x) && x.status && x.status !== "Needs testers" && esc(x.status),
+      linked(x) && rows.filter((y) => linkName(g, y) === linkName(g, x)).length > 1 && esc(x.file)].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
   }
-  const ps4Waiting = `<div class="ps4-link"><div>The backport update is <a class="text-link" href="#/ps4-tests">being tested</a>.</div></div>`;
-  // what: "tests" = the backports that wait for a result, "builds" = the released ones.
+  // An empty row says nothing about how the backport runs, unless it was confirmed before its link was there.
+  const ps4Status = (x) => (linked(x) || (x.tested || []).length ? groupStatus([x]) : "");
   const ps4Card = (g, what) => `<article class="panel item-card ${what === "tests" ? "test-card " : ""}ps4-card">
         <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
         <div class="item-body">
           <h3><a href="#/game/${esc(g.id)}">${esc(g.title)}</a></h3>
           <div class="item-sub"><span class="mono">${esc(g.id)}</span>${g._version ? `<span>Version ${esc(g._version)}</span>` : ""}</div>
-          <div class="ps4-links">${originalRows(g)}${g[what].map((x, i) => `<div class="ps4-link"><div><b>${esc(linkName(g, x))}</b>
+          <div class="ps4-links">${originalRows(g, what)}${g[what].map((x, i) => `<div class="ps4-link"><div><b>${esc(linkName(g, x))}</b>
             <div class="item-sub">${ps4Meta(g, x, g[what])}</div>
             ${x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}</div>
-            <div class="ps4-link-act">${what === "tests" ? testActions({ g, x, i }) : `${groupStatus([x])}${downloadBtn(x)}`}</div></div>`).join("") || (g.originals.length ? "" : ps4Waiting)}</div></div></article>`;
+            <div class="ps4-link-act">${what === "tests" ? testActions({ g, x, i }) : `${ps4Status(x)}${downloadBtn(x)}`}</div></div>`).join("")}</div></div></article>`;
   const testCard = (r) => { const { g, x } = r; return `<article class="panel item-card test-card" data-pssr="${esc(x.pssr || "")}" data-find="${esc((g.title + " " + (x.pid || g.id)).toLowerCase())}">
         <a class="item-art" href="#/game/${esc(g.id)}">${artImg(g)}</a>
         <div class="item-body"><div class="hero-badges">${testBadge(x)}<span class="status ${statusClass(x.status)}">${esc(x.status || "Needs testers")}</span></div>
@@ -230,8 +231,8 @@
     $("#nc-tools").textContent = state.projects.length || "";
     // A browser can still hold the page from before the PS4 links were added.
     if ($("#nc-ps4") && $("#nc-ps4-tests")) {
-      const ps4Tests = state.ps4.filter((x) => x.tests.length).length;
-      $("#nc-ps4").textContent = state.ps4.length || "";
+      const ps4Tests = state.ps4.filter((x) => onTab(x, "tests")).length;
+      $("#nc-ps4").textContent = state.ps4.filter((x) => onTab(x, "builds")).length || "";
       $("#nc-ps4-tests").textContent = ps4Tests || "";
       $("#nc-ps4-tests").classList.toggle("hot", ps4Tests > 0);
     }
@@ -460,7 +461,7 @@
     const view = p.get("view") || localStorage.getItem(VIEW_STORE) || "grid";
     const list = filterGames(p);
     const words = fold(p.get("q") || "").trim().split(" ").filter(Boolean);
-    const ps4Hits = words.length ? state.ps4.filter((g) => g._items.length && words.every((w) => g._search.includes(w))) : [];
+    const ps4Hits = words.length ? state.ps4.filter((g) => words.every((w) => g._search.includes(w))) : [];
     setTitle(preset.title);
     const genreCounts = {};
     state.games.forEach((g) => g.genres.forEach((x) => (genreCounts[x] = (genreCounts[x] || 0) + 1)));
@@ -516,7 +517,7 @@
       x.sha256 && `<a href="#" class="copy-sha" data-sha="${esc(x.sha256)}" title="Copy the full SHA-256">${icon("copy")}SHA-256 ${esc(x.sha256.slice(0, 8))}…</a>`,
     ].filter(Boolean).join("");
     // PS4 links differ in what they are, so each has its own status: one tested link says nothing about the others.
-    const actions = [g.ps4 && kind === "build" ? groupStatus([x]) : "", downloadBtn(x)];
+    const actions = [g.ps4 && kind === "build" ? ps4Status(x) : "", downloadBtn(x)];
     if (kind === "test") actions.push(`<button class="btn btn-sm" data-result="${i}">Send test result</button>`);
     return `<div class="dl-row"><div style="min-width:0"><div class="dl-file">${esc(linkName(g, x) || x.file)}</div>
       <div class="dl-meta">${meta}${linkName(g, x) && linked(x) ? `<span>${esc(x.file)}</span>` : ""}</div>${(kind === "test" || kind === "fix" || g.ps4) && x.notes ? `<div class="dl-notes">${esc(x.notes)}</div>` : ""}
@@ -616,8 +617,8 @@
             ${hl.some(([, v]) => v) ? `<div class="hltb">${hl.map(([k, v]) => `<div><b>${v ? v + " h" : "—"}</b><span>${k}</span></div>`).join("")}</div>` : ""}
           </section>` : ""}
 
-          ${g.originals.length ? `<section class="g-section" id="original"><h2>Original game</h2>
-            <div class="panel ps4-originals">${originalRows(g)}</div>
+          ${originalRows(g, "") ? `<section class="g-section" id="original"><h2>Original game</h2>
+            <div class="panel ps4-originals">${originalRows(g, "")}</div>
           </section>` : ""}
 
           ${g.builds.length ? `<section class="g-section" id="downloads"><h2>Downloads <span class="count">${plural(g.builds.length, "build")}</span></h2>
@@ -737,14 +738,14 @@
   const ps4Request = `<button class="btn" data-open-form="request" data-ps4>${icon("plus")}Request a PS4 backport</button>`;
   VIEWS.ps4 = () => {
     setTitle("PS4");
-    const list = [...state.ps4].sort((a, b) => a.title.localeCompare(b.title));
+    const list = state.ps4.filter((g) => onTab(g, "builds")).sort((a, b) => a.title.localeCompare(b.title));
     $("#view").innerHTML = `<div class="page-head"><div><h1>PS4</h1>
-        <p class="page-sub">Each game as it was released, and its backport update when it is ready. Backports that still need a tester are under <a class="text-link" href="#/ps4-tests">PS4 backport tests</a>.</p></div>${ps4Request}</div>
+        <p class="page-sub">PS4 games and their backports. Backports that still need a tester are under <a class="text-link" href="#/ps4-tests">PS4 backport tests</a>.</p></div>${ps4Request}</div>
       ${list.length ? `<div class="stack">${list.map((g) => ps4Card(g, "builds")).join("")}</div>` : emptyHTML("library", "No PS4 games yet", "They show up here when they are added.")}`;
   };
   VIEWS["ps4-tests"] = () => {
     setTitle("PS4 backport tests");
-    const list = state.ps4.filter((g) => g.tests.length).sort((a, b) => b._newest.localeCompare(a._newest) || a.title.localeCompare(b.title));
+    const list = state.ps4.filter((g) => onTab(g, "tests")).sort((a, b) => b._newest.localeCompare(a._newest) || a.title.localeCompare(b.title));
     const step = (n, title, text) => `<div class="test-step"><span class="howto-n hot">${n}</span><div><b>${title}</b><span>${text}</span></div></div>`;
     $("#view").innerHTML = `
       <section class="test-hero">
@@ -752,7 +753,7 @@
           <p class="page-sub">These PS4 backports still need a result from a console. One from a PS4 on older firmware helps most; a PS5 that can run PS4 packages helps too. Nothing here is marked as working until someone confirms it.</p></div>
         <div class="test-steps">
           ${step(1, "Pick a game", "Choose one you own, in the version the entry shows.")}
-          ${step(2, "Get the backport update", "Download it and use it with the original game. Other links say in their name what they are.")}
+          ${step(2, "Get the backport", "Download it and use it with the original game. Its name says what it is.")}
           ${step(3, "Send your result", "Press <b>Send test result</b> next to what you tried, the original game or the backport: worked or not, your console and firmware, and the error code if there was one.")}
         </div>
       </section>
@@ -1191,7 +1192,7 @@
           `<input type="radio" name="${name}" id="f-${name}-${i}" value="${esc(o)}" ${r && !i ? "required" : ""}><label for="f-${name}-${i}">${esc(o)}</label>`).join("")}</span>`;
         return `<div class="field ${cls || ""}"><span>${esc(label)}${req ? " *" : ""}</span>${input}</div>`;
       } else if (kind === "builds") {
-        const files = g ? [...g.originals.map((o) => originalName(g, o)), ...g._items.map((x) => (linkName(g, x) ? `${linkName(g, x)} (${x.file})` : x.file))] : [];
+        const files = g ? [...g.originals.map((o) => originalName(g, o, "")), ...g._items.map((x) => buildName(g, x))] : [];
         input = files.length ? `<select name="${name}"><option value="">Not sure</option>${files.map((o) => `<option>${esc(o)}</option>`).join("")}</select>` : `<input name="${name}" type="text">`;
       } else input = `<input name="${name}" type="text" ${r} placeholder="${esc(hints[name] || "")}">`;
       return `<label class="${cls || ""}">${esc(label)}${req ? " *" : ""}${input}</label>`;
@@ -1224,9 +1225,9 @@
   function ps4Id(game) {
     const g = formGame && formGame.title === game ? formGame : state.ps4.find((x) => x.title === game);
     const build = $("#f-fields [name=build]")?.value || "";
-    const x = g && build && g._items.find((i) => build.includes(i.file));
-    const o = g && !x && g.originals.find((i) => build.includes(i.pid));
-    return g ? (x && x.pid) || (o && o.pid) || g.id : "";
+    const x = g && build && (g._items.find((i) => build === buildName(g, i)) || g._items.find((i) => linked(i) && build.includes(i.file)));
+    const v = g && !x && g.versions.find((i) => build.includes(i.id));
+    return g ? (x && x.pid) || (v && v.id) || g.id : "";
   }
   function composeFields() {
     const f = FORMS[formType], out = [];
@@ -1282,7 +1283,7 @@
     return lines.join("\n");
   }
   function testResultForm(g, t) {
-    openForm("result", { game: g.title, build: g.ps4 || (t.label && t.label !== "backport files") ? `${linkName(g, t) || t.label} (${t.file})` : t.file, console: /pro/i.test(t.target) ? "PS5 Pro" : "" }, g);
+    openForm("result", { game: g.title, build: g.ps4 ? buildName(g, t) : t.label && t.label !== "backport files" ? `${t.label} (${t.file})` : t.file, console: /pro/i.test(t.target) ? "PS5 Pro" : "" }, g);
   }
 
   // ---------- drawer (tablet / phone) ----------
@@ -1338,7 +1339,7 @@
       const res = t.closest("[data-result]");
       if (res && state.page) { testResultForm(state.page, state.page.tests[+res.dataset.result]); return; }
       const or = t.closest("[data-original-result]");
-      if (or) { const [id, i] = or.dataset.originalResult.split(":"); const g = gameOf(id); if (g) openForm("result", { game: g.title, build: originalName(g, g.originals[+i]) }, g); return; }
+      if (or) { const [id, i, part] = or.dataset.originalResult.split(":"); const g = gameOf(id); if (g) openForm("result", { game: g.title, build: originalName(g, g.originals[+i], part) }, g); return; }
       const tr = t.closest("[data-test-result]");
       if (tr) { const [id, i] = tr.dataset.testResult.split(":"); const g = gameOf(id); if (g) testResultForm(g, g.tests[+i]); }
     });

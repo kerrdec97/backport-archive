@@ -50,23 +50,26 @@ void TestUploader::statusParses()
 
 void TestUploader::ps4Links()
 {
-    QList<GameLink> links;
+    QList<GameRow> rows;
     QString msg;
-    QVERIFY(parseLinks("added \"Backport 1\" to X: a.zip, 1 B\r\n[{\"file\": \"a.zip\", \"name\": \"Backport 1\", \"size\": 28725272, "
-                       "\"confirmed\": false}, {\"file\": \"b\", \"name\": \"DLC \xc3\xa4\", \"size\": 5000000000, \"confirmed\": true}]\r\n", &links, &msg));
-    QCOMPARE(links.size(), 2);
-    QCOMPARE(links[0].name, QString("Backport 1"));
-    QCOMPARE(links[1].size, qint64(5000000000));
-    QVERIFY(links[1].confirmed);
+    QVERIFY(parseLinks("added \"Backport 1\" to X: a.zip, 1 B\r\n[{\"tab\": \"tests\", \"kind\": \"base\", \"name\": \"Base\", "
+                       "\"version\": \"01.00\", \"shown\": true}, {\"tab\": \"ps4\", \"kind\": \"link\", \"file\": \"b\", \"name\": \"DLC \xc3\xa4\", "
+                       "\"size\": 5000000000, \"works\": \"PS4 5.05\", \"linked\": true}]\r\n", &rows, &msg));
+    QCOMPARE(rows.size(), 2);
+    QVERIFY(rows[0].tab == "tests" && rows[0].kind == "base" && rows[0].version == "01.00" && rows[0].shown && !rows[0].linked);
+    QCOMPARE(rows[1].size, qint64(5000000000));
+    QVERIFY(rows[1].linked && !rows[1].shown && rows[1].works == "PS4 5.05");
     QCOMPARE(msg, QString("Added \"Backport 1\" to X: a.zip, 1 B"));
-    links.clear();
-    QVERIFY(parseLinks("[]", &links, &msg) && links.isEmpty() && msg.isEmpty());
-    QVERIFY(!parseLinks("", &links, &msg));
-    QVERIFY(!parseLinks("boom", &links, &msg));
+    rows.clear();
+    QVERIFY(parseLinks("[]", &rows, &msg) && rows.isEmpty() && msg.isEmpty());
+    QVERIFY(!parseLinks("", &rows, &msg));
+    QVERIFY(!parseLinks("boom", &rows, &msg));
     QCOMPARE(toolError("warning\nERROR: file not found: x\r\n"), QString("File not found: x"));
     QVERIFY(!toolError("").isEmpty());
     ArchiveItem i;
     i.state = "listing";
+    QVERIFY(!i.pending());
+    i.state = "hidden";
     QVERIFY(!i.pending());
     ArchiveGame g;
     g.id = "CUSA26605";

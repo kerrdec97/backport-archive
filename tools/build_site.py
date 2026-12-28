@@ -18,8 +18,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, fail, load_config, load_games,
-                            is_ps4, load_json, reports_of, save_json, typed_name, vault_groups)
+from archive_common import (CONFIG_PATH, COVERS, DOCS, PRIVATE, PS4_PARTS, PS4_TABS, fail, load_config, load_games,
+                            is_ps4, load_json, ps4_sorted, reports_of, save_json, typed_name, vault_groups)
 
 ITERATIONS = 310_000
 PUBLIC_BUILD_KEYS = ("file", "tier", "version", "size", "added", "added_at", "sha256", "vault", "tested", "pssr",
@@ -105,14 +105,17 @@ def main():
             x["tested"] = reports_of(x["file"], compat)
     # Only the LinkVault link is published: the vault page lists VikingFile and the other hosts.
     for g in data["games"]:
-        for x in g["builds"] + g.get("tests", []) if is_ps4(g["id"]) else []:
-            x["label"] = typed_name(x)
+        if is_ps4(g["id"]):  # only the rows that are ticked in the uploader app
+            for part in PS4_PARTS.values():
+                g[part] = [x | {"label": typed_name(x)} for x in ps4_sorted(g.get(part, [])) if not x.get("hidden")]
         for vid, _, items in vault_groups(g):
             for x in items:
                 if vid in vaults and not x.get("vault"):
                     x["vault"] = vaults[vid]["url"]
     games = []
     for g in data["games"]:
+        if is_ps4(g["id"]) and not (g["builds"] or g["tests"] or any(g.get("show", {}).values())):
+            continue  # nothing is ticked yet
         def tag(rows, keys):
             return [dict({k: r.get(k, "") for k in keys}, pid=g["id"]) for r in rows]
         games.append({
@@ -124,8 +127,9 @@ def main():
             "builds": tag(g["builds"], PUBLIC_BUILD_KEYS),
             "dlc": tag(g.get("dlc", []), PUBLIC_DLC_KEYS),
             "fixes": tag(g.get("fixes", []), PUBLIC_FIX_KEYS),
-            "originals": [dict({k: g["originals"].get(k, "") for k in ("base", "update")}, pid=g["id"])]
-                         if is_ps4(g["id"]) and g.get("originals") else [],
+            "originals": [dict({k: g.get("originals", {}).get(k, "") for k in ("base", "update")}, pid=g["id"],
+                               show={t: g.get("show", {}).get(t, []) for t in PS4_TABS})]
+                         if is_ps4(g["id"]) and any(g.get("show", {}).values()) else [],
             "tests": tag(g.get("tests", []), PUBLIC_TEST_KEYS),
             "details": {k: v for k, v in details.get(g["id"], {}).items() if k in PUBLIC_DETAIL_KEYS},
         })

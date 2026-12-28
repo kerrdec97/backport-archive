@@ -10,8 +10,8 @@ struct ArchiveItem {
     QString file, kind, tier, label, version, added, localPath, state, viking, vault;
     qint64 size = 0;
     bool onDisk = false;
-    // "listing" = a PS4 listing without any link yet: nothing to upload.
-    bool pending() const { return state != QLatin1String("published") && state != QLatin1String("listing"); }
+    // "listing" = a ticked PS4 row without a link, "hidden" = a link whose row is not ticked: nothing to upload.
+    bool pending() const { return state != QLatin1String("published") && state != QLatin1String("listing") && state != QLatin1String("hidden"); }
 };
 
 struct ArchiveGame {
@@ -20,15 +20,17 @@ struct ArchiveGame {
     bool ps4() const { return id.startsWith(QLatin1String("CUSA")); }
 };
 
-// One link of a PS4 listing, as tools/ps4_entry.py prints it.
-struct GameLink {
-    QString name, file;
+// One row of a PS4 game, as tools/ps4_entry.py prints it.
+struct GameRow {
+    QString tab;  // "tests" = PS4 backport tests, "ps4" = PS4
+    QString kind;  // "base", "update" (a version, no download) or "link"
+    QString name, file, version, works;  // works: what it was confirmed on
     qint64 size = 0;
-    bool confirmed = false;  // on the PS4 tab; the others are under PS4 backport tests
-    bool waiting = false;  // confirmed before it had a link
+    bool shown = false;  // ticked: on the site
+    bool linked = false;  // has a link or a file
 };
 // The tool's last line is the list, the lines before it say what it did.
-bool parseLinks(const QByteArray& out, QList<GameLink>* links, QString* message);
+bool parseLinks(const QByteArray& out, QList<GameRow>* rows, QString* message);
 // The tool's own "ERROR: ..." line as a sentence, else its last line.
 QString toolError(const QString& stderrText);
 

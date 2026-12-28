@@ -15,8 +15,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from archive_common import (COVERS, PRIVATE, ROOT, all_items, is_listing, is_ps4, load_config, load_games,
-                            load_json, reports_of, typed_name, vault_groups)
+from archive_common import (COVERS, PRIVATE, PS4_PARTS, ROOT, all_items, is_listing, is_ps4, load_config, load_games,
+                            load_json, ps4_name, reports_of, typed_name, vault_groups)
 
 THUMBS = PRIVATE / "thumbs"
 
@@ -37,10 +37,11 @@ def site_url():
 
 
 def published_files(password):
-    """File name: (part of the game, name, test reports) for the download links in the list GitHub is serving (origin/main)."""
+    """The list GitHub is serving (origin/main): {file name: (part of the game, name, test reports)} of the download
+    links, when it was built, and the PS4 rows it shows."""
     code, raw = git("show", "origin/main:docs/data.enc.json")
     if code or not password:
-        return None, ""
+        return None, "", set()
     try:
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -51,10 +52,23 @@ def published_files(password):
                          iterations=blob["iter"]).derive(password.encode())
         data = json.loads(AESGCM(key).decrypt(b(blob["iv"]), b(blob["data"]), None))
     except Exception:
-        return None, ""
+        return None, "", set()
     files = {x["file"]: (k, x.get("label", ""), x.get("tested", [])) for g in data["games"] for k in ("builds", "dlc", "fixes", "tests")
              for x in g.get(k, []) if x.get("vault")}
-    return files, data.get("built", "")
+    rows = {(x["pid"], k, x["file"], x.get("label", ""), x.get("version", ""), x.get("target") or x.get("tier"))
+            for g in data["games"] if is_ps4(g["id"]) for k in PS4_PARTS.values() for x in g.get(k, [])}
+    rows |= {(o["pid"], tab, kind, o.get(kind, "")) for g in data["games"] for o in g.get("originals", [])
+             for tab, kinds in o.get("show", {}).items() for kind in kinds}
+    return files, data.get("built", ""), rows
+
+
+def ticked_rows(games):
+    """The same PS4 rows as published_files, from the list on this PC."""
+    games = [g for g in games if is_ps4(g["id"])]
+    return ({(g["id"], k, x["file"], typed_name(x), x.get("version", ""), x.get("target") or x.get("tier"))
+             for g in games for k in PS4_PARTS.values() for x in g.get(k, []) if not x.get("hidden")}
+            | {(g["id"], tab, kind, g.get("originals", {}).get(kind, "")) for g in games
+               for tab, kinds in g.get("show", {}).items() for kind in kinds})
 
 
 def make_thumbs(ids):
@@ -81,7 +95,7 @@ def main():
     titles = load_json(PRIVATE / "titles.json", {})
     groups = load_json(PRIVATE / "groups.json", {})
     compat = load_json(PRIVATE / "compat.json", {})
-    pub, built = published_files(cfg.get("site_password", ""))
+    pub, built, pub_rows = published_files(cfg.get("site_password", ""))
     _, dirty = git("status", "--porcelain", "--", "docs")
     _, ahead = git("rev-list", "--count", "origin/main..HEAD")
     make_thumbs([g["id"] for g in data["games"]])
@@ -101,7 +115,9 @@ def main():
                 local = x.get("local_path", "")
                 on_disk = bool(local) and Path(local).exists()
                 v, vault_ok = vault_of.get(id(x), (None, False))
-                if ps4 and is_listing(x):
+                if ps4 and x.get("hidden"):
+                    state = "hidden"
+                elif ps4 and is_listing(x):
                     state = "listing"
                 elif not x.get("viking"):
                     state = "new" if on_disk else "missing"
@@ -114,7 +130,7 @@ def main():
                     state = "published"
                 items.append({
                     "file": x["file"], "kind": kind, "tier": "Fix" if kind == "fix" else x.get("tier", ""),
-                    "label": x.get("label", ""), "version": x.get("version", ""),
+                    "label": ps4_name(x) if ps4 else x.get("label", ""), "version": x.get("version", ""),
                     "size": x.get("size", 0), "added": x.get("added", ""),
                     "local_path": local, "on_disk": on_disk, "state": state,
                     "viking": x.get("viking", ""), "vault": v["url"] if (v and x.get("viking")) else "",
@@ -127,7 +143,7 @@ def main():
         })
     # Taken off the list, but still on the site: that needs a publish too.
     listed = {x["file"] for g in data["games"] for x in all_items(g)}
-    gone = [f for f in pub or {} if f not in listed]
+    gone = [f for f in pub or {} if f not in listed] or pub is not None and pub_rows != ticked_rows(data["games"])
     out = {
         "config": {
             "password_set": len(cfg.get("site_password", "")) >= 8,

@@ -51,8 +51,15 @@ def all_items(game):
             + list(game.get("tests", [])))
 
 
+# The two PS4 tabs of the site, and the list each one shows. Every game has the same rows on both: Base and Update
+# (game["show"], a version without a download), these two, and links under any other name.
+PS4_TABS = {"tests": "PS4 backport tests", "ps4": "PS4"}
+PS4_PARTS = {"tests": "tests", "ps4": "builds"}
+PS4_ROWS = ("Backport", "Update and backport")
+
+
 def is_listing(x) -> bool:
-    """A PS4 entry that has no link and no file yet: it only holds the game's place on the site."""
+    """A ticked PS4 row that has no link and no file yet: the site says "Link coming soon"."""
     return not (x.get("viking") or x.get("local_path") or x.get("stamp"))
 
 
@@ -61,15 +68,25 @@ def typed_name(x) -> str:
     return x.get("label", "") if x.get("named") else ""
 
 
+def ps4_name(x) -> str:
+    """What the site calls a PS4 link; a file found by the scan is a backport."""
+    return typed_name(x) or "Backport"
+
+
 def reports_of(file, compat) -> list:
     """The test reports of one file that the site shows."""
     return [r for r in compat.get(file, []) if isinstance(r, dict) and (r.get("fw") or r.get("console"))]
 
 
+def ps4_sorted(rows) -> list:
+    """Backport, Update and backport, then the other names in the order they were added."""
+    return sorted(rows, key=lambda x: PS4_ROWS.index(ps4_name(x)) if ps4_name(x) in PS4_ROWS else len(PS4_ROWS))
+
+
 def vault_groups(game):
     """Which links share one LinkVault page: (key in vaults.json, name to add to the title, items).
     PS5: one page per game. PS4: one page per link, because each has its own name on the site."""
-    linked = [x for x in all_items(game) if x.get("viking")]
+    linked = [x for x in all_items(game) if x.get("viking") and not x.get("hidden")]
     if not is_ps4(game["id"]):
         return [(game["id"], "", linked)] if linked else []
     return [(f"{game['id']}:{x['viking'].rsplit('/', 1)[1]}", typed_name(x), [x]) for x in linked]

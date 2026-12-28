@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from archive_common import (PRIVATE, all_items, fail, human_size, is_ps4, load_config, load_games,
+from archive_common import (PRIVATE, all_items, fail, human_size, is_listing, is_ps4, load_config, load_games,
                             update_item)
 from scan_backports import sha256_of
 
@@ -111,7 +111,7 @@ def main():
              '(an empty hash would upload anonymously, outside your account)')
     data = load_games()
     todo = [(g, b) for g in data["games"] for b in all_items(g)
-            if not b.get("viking") and (only is None or b["file"] in only)]
+            if not b.get("viking") and not (is_ps4(g["id"]) and (is_listing(b) or b.get("hidden"))) and (only is None or b["file"] in only)]
     if user:
         # Reuse files already in the account (same name and size) instead of uploading twice.
         have = existing_files(user)

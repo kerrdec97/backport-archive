@@ -32,8 +32,8 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from archive_common import (DLC_DIR_RE, DLC_ZIPS, ListLock, all_items, fail, game_index, human_size, load_config,
-                            is_ps4, load_games, new_game, parse_name, save_games)
+from archive_common import (DLC_DIR_RE, DLC_ZIPS, PRIVATE, ListLock, all_items, fail, game_index, human_size, is_listing,
+                            is_ps4, load_config, load_games, load_json, new_game, parse_name, ps4_name, save_games, save_json)
 
 TIER_ORDER = {"FW 4.xx": 0, "FW 4.xx standalone": 1, "FW 5.xx+": 2, "PS5 Pro 9.xx+": 3}
 
@@ -138,11 +138,21 @@ def add_ps4(data, idx, path: Path, test=False) -> str:
         return "skip"
     extra = {"version": info["version"]}
     extra |= {"target": info["tier"], "label": f"backport files {info['label']}".strip()} if test else {"tier": info["tier"]}
+    game = get_game(data, idx, info["id"], info["title"])
+    rows = game.setdefault("tests" if test else "builds", [])
+    # The ticked "Backport" row that waits for its link takes this file, with the reports it already has.
+    row = next((x for x in rows if is_listing(x) and ps4_name(x) == "Backport"), None)
+    if row and not any(x["file"] == path.name for x in rows):
+        compat = load_json(PRIVATE / "compat.json", {})
+        if row["file"] in compat:
+            compat[path.name] = compat.pop(row["file"])
+            save_json(PRIVATE / "compat.json", compat)
+        row["file"] = path.name
+        for k in ("named", "label", "status", "hidden"):  # from here on it is a scanned ZIP like any other
+            row.pop(k, None)
     side = side_notes(path)
     if side:
         extra["notes"] = side[0].read_text(encoding="utf-8-sig", errors="replace").strip()[:1500]
-    game = get_game(data, idx, info["id"], info["title"])
-    rows = game.setdefault("tests" if test else "builds", [])
     r = upsert(rows, path, extra)
     if test:
         next(d for d in rows if d["file"] == path.name).setdefault("status", "Needs testers")

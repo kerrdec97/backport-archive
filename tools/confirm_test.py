@@ -6,8 +6,8 @@ The ZIP moves from TESTING to the main backports folder under the normal name, i
 entry moves from the game's test builds to its builds (link, checksum and PSSR mark
 kept), and the report is written to private/compat.json. A build that already has
 that name is replaced: its file goes to backports/_superseded, nothing is deleted.
-A PS4 entry made by ps4_entry.py can be confirmed before its ZIP or link is there; a link added with its
-own name ("Backport 2") keeps that name, and --file takes the name too.
+A PS4 row ticked in the uploader app can be confirmed before its link is there; PS4 rows keep their name
+("Update and backport"), and --file takes the name too.
 Afterwards run linkvault_sync.py, build_site.py and publish_site.py.
 """
 import argparse
@@ -16,8 +16,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from archive_common import (PRIVATE, ListLock, all_items, fail, is_ps4, load_config, load_games, load_json, parse_name,
-                            save_games, save_json)
+from archive_common import (PRIVATE, ListLock, all_items, fail, is_listing, is_ps4, load_config, load_games, load_json,
+                            parse_name, ps4_name, save_games, save_json)
 from scan_backports import TIER_ORDER, side_notes
 from upload_viking import API, post_form
 
@@ -52,7 +52,7 @@ def confirm(gid, fw, console, date, file="", exact=False):
         clash = next((x for x in all_items(game) if x is not item and x.get("named") and x["file"].lower() == name.lower()), None)
         if clash:
             fail(f'the link "{clash["label"]}" already uses the file name {name}. Give this test a name of its own first: '
-                 f'ps4_entry.py rename {game["id"]} "{item.get("label", "")}" "<name>"')
+                 f'ps4_entry.py rename {game["id"]} "{item["file"]}" "<name>"')
         info = {"tier": item["target"]} if named else parse_name(name) or fail(f"cannot make a library name from {item['file']}")
         ps4 = is_ps4(gid)
         src = Path(item.get("local_path") or cfg["ps4_test_dirs"][0], "" if item.get("local_path") else item["file"])
@@ -64,6 +64,10 @@ def confirm(gid, fw, console, date, file="", exact=False):
         old = next((b for b in game["builds"] if b["file"] == name), None)
         if not named and dst.exists() != bool(old and (not ps4 or old.get("local_path"))):
             fail(f"the list and the folder disagree about {dst}")
+        # The same row under PS4: an empty one makes way (with its reports), one with a link is the owner's to decide.
+        twin = next((b for b in game["builds"] if ps4 and b is not old and ps4_name(b).lower() == ps4_name(item).lower()), None)
+        if twin and not is_listing(twin) and (named or twin.get("named")):
+            fail(f'"{ps4_name(item)}" already has a link under PS4. Rename or remove one of them first')
         if name != item["file"] and item.get("viking"):  # same upload, normal name, so its link stays valid
             try:
                 r = post_form(f"{API}/rename-file", {"hash": item["viking"].rsplit("/", 1)[1],
@@ -107,7 +111,10 @@ def confirm(gid, fw, console, date, file="", exact=False):
             done.mkdir(exist_ok=True)
             shutil.move(n, done / n.name)
         game["tests"].remove(item)
-        new = {k: v for k, v in item.items() if k not in ("target", "notes", "status", "needs") + (() if named else ("label",))}
+        twin = twin if twin and is_listing(twin) else None
+        if twin:
+            game["builds"].remove(twin)
+        new = {k: v for k, v in item.items() if k not in ("target", "notes", "status", "needs", "hidden") + (() if named else ("label",))}
         new |= {"file": name, "tier": info["tier"]} | ({"local_path": str(dst)} if has_file else {})
         if old:
             new["viking_old"] = old.get("viking", "")
@@ -115,6 +122,8 @@ def confirm(gid, fw, console, date, file="", exact=False):
         game["builds"].sort(key=lambda b: (TIER_ORDER.get(b["tier"], 9), b["version"]))
         save_games(data)
         compat = load_json(PRIVATE / "compat.json", {})
+        if twin:
+            compat[name] = compat.get(name, []) + compat.pop(twin["file"], [])
         report = [{"fw": fw, "console": console, "result": "Works", "date": date}] if fw else []
         # A replaced build's reports were about the older file.
         compat[name] = ([] if old else [r for r in compat.get(name, []) if r not in report]) + report

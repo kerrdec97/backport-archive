@@ -123,7 +123,7 @@ bool belongsTo(const QString& path, const QString& cusaId)
     return !hasTitleId(path) && (other.isEmpty() || other == cusaId);
 }
 
-bool parseLinks(const QByteArray& out, QList<GameLink>* links, QString* message)
+bool parseLinks(const QByteArray& out, QList<GameRow>* rows, QString* message)
 {
     QStringList lines = QString::fromUtf8(out).split('\n', Qt::SkipEmptyParts);
     if (lines.isEmpty())
@@ -133,8 +133,9 @@ bool parseLinks(const QByteArray& out, QList<GameLink>* links, QString* message)
         return false;
     for (const QJsonValue& v : doc.array()) {
         const QJsonObject o = v.toObject();
-        links->append({o.value("name").toString(), o.value("file").toString(), o.value("size").toInteger(),
-                       o.value("confirmed").toBool(), o.value("waiting").toBool()});
+        rows->append({o.value("tab").toString(), o.value("kind").toString(), o.value("name").toString(), o.value("file").toString(),
+                      o.value("version").toString(), o.value("works").toString(), o.value("size").toInteger(),
+                      o.value("shown").toBool(), o.value("linked").toBool()});
     }
     QString text = lines.join(' ').simplified();
     if (!text.isEmpty())
@@ -211,6 +212,7 @@ QString stateText(const QString& state)
     if (state == "published") return QStringLiteral("Online");
     if (state == "missing") return QStringLiteral("File missing");
     if (state == "listing") return QStringLiteral("No link yet");
+    if (state == "hidden") return QStringLiteral("Not shown on the site");
     return state;
 }
 
