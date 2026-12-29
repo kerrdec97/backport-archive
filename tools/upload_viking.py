@@ -15,6 +15,7 @@ paste into LinkVault.
 import json
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -83,23 +84,57 @@ def upload(path: Path, user: str, folder: str, name: str) -> str:
         fields.append(("path", folder))
     for i, (n, etag) in enumerate(parts):
         fields += [(f"parts[{i}][PartNumber]", n), (f"parts[{i}][ETag]", etag)]
-    done = post_form(f"{API}/complete-upload", fields)
-    if not done.get("url"):
-        raise RuntimeError(f"complete-upload gave no link: {done}")
-    return done["url"]
+    return complete(fields, user, folder, name, size)
 
 
-def existing_files(user: str):
-    """Everything already in the VikingFile account, keyed by (name, size)."""
-    found, page, pages = {}, 1, 1
-    while page <= pages:
-        r = post_form(f"{API}/list-files", {"user": user, "page": page})
-        if "files" not in r:
-            raise RuntimeError(f"list-files failed: {r}")
-        pages = int(r.get("maxPages") or 1)
-        for f in r["files"]:
-            found.setdefault((f["name"], int(f["size"])), f"https://vikingfile.com/f/{f['hash']}")
-        page += 1
+# about 100 minutes in all: a file sent at full speed stays well inside VikingFile's upload lifetime (about 3 hours)
+COMPLETE_WAITS = (60, 120, 240, 480, 900, 900, 900, 900, 900, 900)
+
+
+def complete(fields, user: str, folder: str, name: str, size: int) -> str:
+    """Finish a multipart upload. VikingFile can answer 500 here for hours (29 Dec 2026: every upload, even 1 KB),
+    while the parts stay uploaded: wait and ask again instead of sending the whole file again.
+    Before each new try, look whether the file arrived after all."""
+    err = None
+    for wait in (0,) + COMPLETE_WAITS:
+        if wait:
+            print(f"    complete-upload failed ({err}), asking again in {wait // 60} min...")
+            time.sleep(wait)
+            if user:
+                try:
+                    link = existing_files(user, folder).get((name, size))
+                except Exception:
+                    link = None
+                if link:
+                    print("    the file arrived after all")
+                    return link
+        try:
+            done = post_form(f"{API}/complete-upload", fields)
+        except OSError as e:  # HTTP errors, lost connections and timeouts
+            if isinstance(e, urllib.error.HTTPError) and e.code < 500:
+                raise
+            err = e
+            continue
+        if not done.get("url"):
+            raise RuntimeError(f"complete-upload gave no link: {done}")
+        return done["url"]
+    raise RuntimeError(f"complete-upload kept failing: {err}")
+
+
+def existing_files(user: str, folder: str = ""):
+    """Everything already in the VikingFile account, keyed by (name, size).
+    The top level does not list what is inside a folder, so the upload folder is listed as well."""
+    found = {}
+    for extra in ({}, {"path": folder}) if folder else ({},):
+        page, pages = 1, 1
+        while page <= pages:
+            r = post_form(f"{API}/list-files", {"user": user, "page": page, **extra})
+            if "files" not in r:
+                raise RuntimeError(f"list-files failed: {r}")
+            pages = int(r.get("maxPages") or 1)
+            for f in r["files"]:
+                found.setdefault((f["name"], int(f["size"])), f"https://vikingfile.com/f/{f['hash']}")
+            page += 1
     return found
 
 
@@ -129,7 +164,7 @@ def main():
             if not b.get("viking") and not (is_ps4(g["id"]) and (is_listing(b) or b.get("hidden"))) and (only is None or b["file"] in only)]
     if user:
         # Reuse files already in the account (same name and size) instead of uploading twice.
-        have = existing_files(user)
+        have = existing_files(user, cfg.get("viking_folder", ""))
         reused = 0
         for g, b in todo:
             link = have.get((b["file"], int(b["size"])))
