@@ -118,11 +118,13 @@ def fetch(slug, repo, category, name):
         readme = ""
     readme = clean_md(readme, repo, branch)
     parts = sections(readme)
-    rels = gh(f"repos/{OWNER}/{repo}/releases?per_page=6")
+    # The signed-in gh also lists unpublished drafts, and GitHub's order is by commit date: neither may decide the version.
+    rels = [r for r in gh(f"repos/{OWNER}/{repo}/releases?per_page=30") if not r.get("draft")]
+    rels = sorted(rels, key=lambda r: r.get("published_at") or "", reverse=True)[:6]
     releases = [{"tag": r["tag_name"], "name": r.get("name") or r["tag_name"], "date": (r.get("published_at") or "")[:10],
                  "prerelease": r.get("prerelease", False), "url": r["html_url"],
-                 "notes_md": clean_md(r.get("body") or "", repo, branch)[:6000]} for r in rels if not r.get("draft")]
-    latest = rels[0] if rels else None
+                 "notes_md": clean_md(r.get("body") or "", repo, branch)[:6000]} for r in rels]
+    latest = next((r for r in rels if not r.get("prerelease")), rels[0] if rels else None)
     downloads = [{"name": a["name"], "size": a["size"], "url": a["browser_download_url"]}
                  for a in (latest or {}).get("assets", [])]
     images = re.findall(r"!\[[^\]]*\]\((https://[^)\s]+\.(?:png|jpe?g|webp|gif))\)", readme, re.I)
