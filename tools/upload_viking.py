@@ -12,6 +12,7 @@ script can be stopped and run again at any time.
 Afterwards private/linkvault_paste.txt lists every VikingFile link, ready to
 paste into LinkVault.
 """
+import io
 import json
 import sys
 import time
@@ -88,37 +89,63 @@ def upload(path: Path, user: str, folder: str, name: str) -> str:
 
 
 # about 100 minutes in all: a file sent at full speed stays well inside VikingFile's upload lifetime (about 3 hours)
-COMPLETE_WAITS = (60, 120, 240, 480, 900, 900, 900, 900, 900, 900)
+COMPLETE_WAITS = (60, 120, 240, 480, 900)  # tries while VikingFile finishes other uploads but not this one
+OUTAGE_WAIT, OUTAGE_LIMIT = 600, 12 * 3600   # while it finishes no upload at all
+
+
+def service_up() -> bool:
+    """1 KB anonymous upload, one try at finishing it: does VikingFile finish any upload right now?"""
+    try:
+        info = post_form(f"{API}/get-upload-url", {"size": 1024})
+        etag = put_part(info["urls"][0], io.BytesIO(b"\0" * 1024), 1024)
+        done = post_form(f"{API}/complete-upload", [("key", info["key"]), ("uploadId", info["uploadId"]),
+                         ("name", "probe.bin"), ("user", ""), ("parts[0][PartNumber]", 1), ("parts[0][ETag]", etag)])
+        return bool(done.get("url"))
+    except Exception:
+        return False
 
 
 def complete(fields, user: str, folder: str, name: str, size: int) -> str:
     """Finish a multipart upload. VikingFile can answer 500 here for hours (29 Dec 2026: every upload, even 1 KB),
     while the parts stay uploaded: wait and ask again instead of sending the whole file again.
+    While a 1 KB test upload is refused too (an outage), keep waiting, up to 12 hours, without using up the tries;
+    give up after the tries only when the test upload works but this file is still refused.
     Before each new try, look whether the file arrived after all."""
-    err = None
-    for wait in (0,) + COMPLETE_WAITS:
-        if wait:
-            print(f"    complete-upload failed ({err}), asking again in {wait // 60} min...")
-            time.sleep(wait)
-            if user:
-                try:
-                    link = existing_files(user, folder).get((name, size))
-                except Exception:
-                    link = None
-                if link:
-                    print("    the file arrived after all")
-                    return link
+    err, tries, outage_since = None, 0, None
+    while True:
         try:
             done = post_form(f"{API}/complete-upload", fields)
         except OSError as e:  # HTTP errors, lost connections and timeouts
             if isinstance(e, urllib.error.HTTPError) and e.code < 500:
                 raise
             err = e
-            continue
-        if not done.get("url"):
-            raise RuntimeError(f"complete-upload gave no link: {done}")
-        return done["url"]
-    raise RuntimeError(f"complete-upload kept failing: {err}")
+        else:
+            if not done.get("url"):
+                raise RuntimeError(f"complete-upload gave no link: {done}")
+            return done["url"]
+        if service_up():
+            outage_since = None
+            if tries >= len(COMPLETE_WAITS):
+                raise RuntimeError(f"complete-upload kept failing: {err}")
+            wait = COMPLETE_WAITS[tries]
+            tries += 1
+            print(f"    complete-upload failed ({err}), asking again in {wait // 60} min...")
+        else:
+            outage_since = outage_since or time.time()
+            if time.time() - outage_since > OUTAGE_LIMIT:
+                raise RuntimeError(f"VikingFile finished no upload for 12 hours: {err}")
+            wait = OUTAGE_WAIT
+            print(f"    complete-upload failed ({err}); VikingFile refuses even a 1 KB test upload, "
+                  f"asking again in {wait // 60} min...")
+        time.sleep(wait)
+        if user:
+            try:
+                link = existing_files(user, folder).get((name, size))
+            except Exception:
+                link = None
+            if link:
+                print("    the file arrived after all")
+                return link
 
 
 def existing_files(user: str, folder: str = ""):
