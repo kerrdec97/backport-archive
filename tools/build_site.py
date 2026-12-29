@@ -122,6 +122,8 @@ def main():
             "id": g["id"], "title": titles.get(g["id"], {}).get("title") or g["title"],
             "native": titles.get(g["id"], {}).get("native", ""), "region": g.get("region", ""),
             "publisher": g.get("publisher", ""), "notes": g.get("notes", ""),
+            # PS4: the firmware the untouched game asks for (its param.sfo), shown next to the backport's
+            "original_fw": g.get("original_fw", "") if is_ps4(g["id"]) else "",
             "cover": (COVERS / f"{g['id']}.webp").exists(),
             "bg": (COVERS / f"{g['id']}_bg.webp").exists(),
             "builds": tag(g["builds"], PUBLIC_BUILD_KEYS),

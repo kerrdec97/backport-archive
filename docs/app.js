@@ -142,9 +142,15 @@
       g.versions = g.versions && g.versions.length ? g.versions : [{ id: g.id, region: g.region, title: "" }];
       const items = [...g.builds, ...g.dlc, ...g.fixes, ...g.tests];
       const genres = [...new Set((g.details.genres || []).map((x) => GENRE_MERGE[x] || x))];
+      const ps4 = /^CUSA/i.test(g.id);
+      // PS4: the lowest firmware any of its links runs on (the backport's), shown beside the original game's own firmware
+      const ps4Low = [...g.builds.map((b) => b.tier), ...g.tests.map((t) => t.target)].filter((t) => /^PS4 /i.test(t || "")).sort((a, b) => ps4Fw(a) - ps4Fw(b))[0];
       return {
-        ...g, genres, ps4: /^CUSA/i.test(g.id),
-        tiers: [...new Set(g.builds.map((b) => tierKey(b.tier)))].sort((a, b) => Object.keys(TIERS).indexOf(a) - Object.keys(TIERS).indexOf(b) || ps4Fw(a) - ps4Fw(b)),
+        ...g, genres, ps4,
+        original: ps4 && g.original_fw ? `PS4 ${g.original_fw}+` : "",
+        hasBackport: ps4 && [...g.builds, ...g.tests].some((x) => /backport/i.test(x.label || "")),
+        tiers: ps4 ? (ps4Low ? [ps4Low] : [])
+          : [...new Set(g.builds.map((b) => tierKey(b.tier)))].sort((a, b) => Object.keys(TIERS).indexOf(a) - Object.keys(TIERS).indexOf(b) || ps4Fw(a) - ps4Fw(b)),
         hasPro: g.builds.some((b) => tierKey(b.tier) === "pro"),
         hasPssr: g.builds.some((b) => b.pssr === "yes"),
         _items: items,
@@ -243,10 +249,12 @@
 
   // ---------- components ----------
   const ratingHTML = (d) => (d.rating ? `<span class="rating" title="PlayStation Store rating">${icon("star")}${d.rating.toFixed(1)}</span>` : "");
+  // PS4: what the untouched game asks for, next to the (lower) firmware its backport runs on
+  const origBadge = (g) => (g.original ? `<span class="badge plain" title="The original game, without a backport, needs PS4 firmware ${esc(g.original_fw)} or up">ORIGINAL ${esc(g.original_fw)}+</span>` : "");
   function gameBadges(g, mode) {
     if (mode === "dlc") return `<span class="badge dlc">DLC</span>`;
     if (mode === "testing") return [...new Set(g.tests.map((t) => (/pro/i.test(t.target) ? "PRO TEST" : "TESTING")))].map((t) => `<span class="badge hot">${t}</span>`).join("");
-    return g.tiers.map((k) => fwBadge(k)).join("") + (g.hasPssr ? pssrBadge("PSSR") : "") + (g.tests.length && mode !== "plain" ? `<span class="badge hot">TESTING</span>` : "");
+    return g.tiers.map((k) => fwBadge(k)).join("") + origBadge(g) + (g.hasPssr ? pssrBadge("PSSR") : "") + (g.tests.length && mode !== "plain" ? `<span class="badge hot">TESTING</span>` : "");
   }
   function cardHTML(g, opts = {}) {
     const extra = g.versions.length > 1 ? `<span class="more-ids" title="${esc(g.versions.map((v) => v.id).join(", "))}">+${g.versions.length - 1}</span>` : "";
@@ -548,8 +556,10 @@
   }
   function compatHTML(g) {
     const reports = g._items.flatMap((x) => x.tested || []);
+    const ps4Rows = g.ps4 ? `<div class="compat-row"><dt>Original firmware</dt><dd>${g.original ? `${fwBadge(g.original)}<span class="soft">the untouched game, no backport</span>` : `<span class="soft">Not recorded</span>`}</dd></div>
+      <div class="compat-row"><dt>${g.hasBackport ? "Backport firmware" : "Runs on"}</dt><dd>${g.tiers.length ? `${g.tiers.map((k) => fwBadge(k)).join("")}<span class="soft">${g.hasBackport ? "with the backport" : "no backport needed"}</span>` : `<span class="soft">No link yet</span>`}</dd></div>` : "";
     return `<dl class="compat">
-      <div class="compat-row"><dt>Backport targets</dt><dd>${g.tiers.length ? g.tiers.map((k) => fwBadge(k)).join("") : `<span class="soft">No release build yet</span>`}</dd></div>
+      ${g.ps4 ? ps4Rows : `<div class="compat-row"><dt>Backport targets</dt><dd>${g.tiers.length ? g.tiers.map((k) => fwBadge(k)).join("") : `<span class="soft">No release build yet</span>`}</dd></div>`}
       <div class="compat-row"><dt>Hardware</dt><dd><span class="soft">${g.ps4 ? "PS4 and PS4 Pro; for PS5, see the test reports" : g.tiers.length ? esc(g.hasPro ? (g.tiers.length > 1 ? "PS5, and PS5 Pro with the PRO 9.xx+ build" : "PS5 Pro") : "PS5 and PS5 Pro") : "—"}</span></dd></div>
       <div class="compat-row"><dt>Test reports</dt><dd>${reports.length ? reports.map((r) => `<span class="badge plain">${esc([r.fw, r.console].filter(Boolean).join(" · "))}${r.result ? " — " + esc(r.result) : ""}</span>`).join("") : `<span class="soft">None recorded yet</span>`}</dd></div>
       ${g.tests.length ? `<div class="compat-row"><dt>Experimental</dt><dd><span class="soft">${plural(g.tests.length, "test build")} waiting for results</span></dd></div>` : ""}
